@@ -17,6 +17,21 @@ local ENEMY_DEFS = {
 		xp = 30, hp_max = 25, damage = 4, loot_chance = 4,
 		desc = "Wasteland Raider",
 	},
+	-- Named bosses: ranged HP pool and a guaranteed relic-token drop.
+	boss_overseer = {
+		xp = 250, hp_min = 110, hp_max = 130, damage = 8, loot_chance = 2,
+		desc = "Overseer Mk-IX",
+		drops = {
+			{name = "craftler_rpg:relic_token", chance = 1, min = 1, max = 1},
+		},
+	},
+	boss_colossus = {
+		xp = 250, hp_min = 130, hp_max = 150, damage = 9, loot_chance = 2,
+		desc = "Runed Colossus",
+		drops = {
+			{name = "craftler_rpg:relic_token", chance = 1, min = 1, max = 1},
+		},
+	},
 }
 
 ---Award XP (and sometimes loot) to the nearest player when an enemy dies.
@@ -55,6 +70,8 @@ local MOB_TEXTURES = {
 	vault_bot = "craftler_vault_bot.png",
 	stone_guardian = "craftler_stone_guardian.png",
 	wasteland_raider = "craftler_wasteland_raider.png",
+	boss_overseer = "craftler_boss_overseer.png",
+	boss_colossus = "craftler_boss_colossus.png",
 }
 
 for key, def in pairs(ENEMY_DEFS) do
@@ -76,7 +93,8 @@ for key, def in pairs(ENEMY_DEFS) do
 		jump_height = 4,
 		reach = 2,
 		knock_back = 1.0,
-		drops = {
+		hp_min = def.hp_min,
+		drops = def.drops or {
 			{name = "craftler_core:scrap", chance = 3, min = 1, max = 2},
 		},
 		on_die = function(self)
@@ -86,24 +104,28 @@ for key, def in pairs(ENEMY_DEFS) do
 end
 
 -- ---------------------------------------------------------------------------
--- /spawn_enemy [bot|guardian|raider] command
+-- /spawn_enemy [bot|guardian|raider|overseer|colossus] command
 -- ---------------------------------------------------------------------------
 
 local SPAWN_ALIASES = {
 	bot = "craftler_rpg:vault_bot",
 	guardian = "craftler_rpg:stone_guardian",
 	raider = "craftler_rpg:wasteland_raider",
+	overseer = "craftler_rpg:boss_overseer",
+	colossus = "craftler_rpg:boss_colossus",
 }
 
 core.register_chatcommand("spawn_enemy", {
-	description = "Spawn an enemy in front of you (bot|guardian|raider)",
-	params = "<bot|guardian|raider>",
+	description = "Spawn an enemy in front of you "
+		.. "(bot|guardian|raider|overseer|colossus)",
+	params = "<bot|guardian|raider|overseer|colossus>",
 	func = function(name, param)
 		local player = core.get_player_by_name(name)
 		if not player then return false, "Player not found." end
 		local mob_name = SPAWN_ALIASES[(param or ""):lower()]
 		if not mob_name then
-			return false, "Usage: /spawn_enemy bot|guardian|raider"
+			return false,
+				"Usage: /spawn_enemy bot|guardian|raider|overseer|colossus"
 		end
 
 		local pos = player:get_pos()

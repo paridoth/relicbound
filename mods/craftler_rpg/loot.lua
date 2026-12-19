@@ -127,6 +127,79 @@ core.register_node("craftler_rpg:loot_crate", {
 })
 
 -- ---------------------------------------------------------------------------
+-- Lost Legendary Relic token
+-- ---------------------------------------------------------------------------
+
+core.register_craftitem("craftler_rpg:relic_token", {
+	description = "Lost Legendary Relic",
+	inventory_image = "craftler_relic_token.png",
+	stack_max = 1,
+	on_use = function(itemstack, user, pointed)
+		local name = user:get_player_name()
+		craftler_rpg.add_xp(name, 300)
+
+		-- If the lore/factions mods are loaded, tie the relic into world lore.
+		if craftler_lore and craftler_factions then
+			local world = craftler_lore.get_world()
+			local relics = world and world.relics
+			if relics and #relics > 0 then
+				local relic = relics[math.random(#relics)]
+				for _, fac in ipairs(world.factions) do
+					if fac.name == relic.origin_faction then
+						craftler_factions.add_rep(name, fac.id, 25)
+						break
+					end
+				end
+				core.chat_send_player(name,
+					("[RPG] You recovered a lost legendary relic: %s! "
+					.. "%s welcomes you back (+25 reputation).")
+					:format(relic.name, relic.origin_faction))
+			else
+				core.chat_send_player(name,
+					"[RPG] The Lost Legendary Relic hums softly. (+300 XP)")
+			end
+		else
+			core.chat_send_player(name,
+				"[RPG] The Lost Legendary Relic hums softly. (+300 XP)")
+		end
+
+		itemstack:take_item()
+		return itemstack
+	end,
+	on_secondary_use = function(itemstack, user, pointed)
+		local name = user:get_player_name()
+		craftler_rpg.add_xp(name, 300)
+
+		if craftler_lore and craftler_factions then
+			local world = craftler_lore.get_world()
+			local relics = world and world.relics
+			if relics and #relics > 0 then
+				local relic = relics[math.random(#relics)]
+				for _, fac in ipairs(world.factions) do
+					if fac.name == relic.origin_faction then
+						craftler_factions.add_rep(name, fac.id, 25)
+						break
+					end
+				end
+				core.chat_send_player(name,
+					("[RPG] You recovered a lost legendary relic: %s! "
+					.. "%s welcomes you back (+25 reputation).")
+					:format(relic.name, relic.origin_faction))
+			else
+				core.chat_send_player(name,
+					"[RPG] The Lost Legendary Relic hums softly. (+300 XP)")
+			end
+		else
+			core.chat_send_player(name,
+				"[RPG] The Lost Legendary Relic hums softly. (+300 XP)")
+		end
+
+		itemstack:take_item()
+		return itemstack
+	end,
+})
+
+-- ---------------------------------------------------------------------------
 -- /give_loot [1|2|3] command
 -- ---------------------------------------------------------------------------
 

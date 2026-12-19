@@ -118,6 +118,40 @@ core.register_craft({
 	}
 })
 
+-- Irradiated wasteland nodes --------------------------------------------------
+
+core.register_node("craftler_core:ash", {
+	description = "Irradiated Ash",
+	tiles = {"craftler_ash.png"},
+	groups = {crumbly = 3, soil = 1},
+	drop = "",
+})
+
+core.register_node("craftler_core:dead_tree", {
+	description = "Charred Deadwood",
+	tiles = {"craftler_dead_tree.png", "craftler_dead_tree.png",
+		"craftler_dead_tree.png"},
+	groups = {tree = 1, choppy = 2, flammable = 2},
+})
+
+core.register_node("craftler_core:mossy_stone", {
+	description = "Mossy Highland Stone",
+	tiles = {"craftler_mossy_stone.png"},
+	groups = {cracky = 3, stone = 1},
+	drop = "craftler_core:cobble",
+})
+
+core.register_node("craftler_core:rad_crystal", {
+	description = "Irradiated Crystal",
+	tiles = {"craftler_rad_crystal.png"},
+	paramtype2 = "facedir",
+	light_source = 8,
+	node_dmg_time = 3,
+	node_dmg = {max = 3, first = 0.1, timeout = "cracky,3"},
+	drop = {{name = "craftler_core:scrap", max = 2}},
+	groups = {cracky = 2},
+})
+
 -- Grass (dirt with a green top overlay) --------------------------------------
 
 core.register_node("craftler_core:grass", {
@@ -177,6 +211,8 @@ core.register_alias("mapgen_stone", "craftler_core:stone")
 core.register_alias("mapgen_dirt", "craftler_core:dirt")
 core.register_alias("mapgen_dirt_with_grass", "craftler_core:grass")
 core.register_alias("mapgen_sand", "craftler_core:sand")
+core.register_alias("mapgen_stone_mossy", "craftler_core:mossy_stone")
+core.register_alias("mapgen_tree_dead", "craftler_core:dead_tree")
 core.register_alias("mapgen_water_source", "craftler_core:water_source")
 core.register_alias("mapgen_river_water_source", "craftler_core:water_source")
 
@@ -202,6 +238,70 @@ core.register_biome({
 	node_stone = "craftler_core:stone",
 	y_min = -5,
 	y_max = 3,
+})
+
+-- Wasteland biomes -------------------------------------------------------------------
+
+core.register_biome({
+	name = "craftler_ashlands",
+	node_top = "craftler_core:ash",
+	depth_top = 1,
+	node_filler = "craftler_core:dirt",
+	depth_filler = 2,
+	node_stone = "craftler_core:stone",
+	y_min = 1,
+	y_max = 31000,
+	heat_point = 85,
+	humidity_point = 15,
+})
+
+core.register_biome({
+	name = "craftler_highlands",
+	node_top = "craftler_core:mossy_stone",
+	depth_top = 1,
+	node_filler = "craftler_core:stone",
+	depth_filler = 3,
+	node_stone = "craftler_core:stone",
+	y_min = 18,
+	y_max = 31000,
+	heat_point = 25,
+	humidity_point = 45,
+})
+
+-- Ashland decorations -------------------------------------------------------------------
+
+core.register_decoration({
+	name = "craftler_core:rad_crystal",
+	deco_type = "simple",
+	shape = "single",
+	height = 1,
+	decoration = "craftler_core:rad_crystal",
+	place_on = {"craftler_core:stone", "craftler_core:ash"},
+	y_min = 1,
+	y_max = 31000,
+	biomes = {"craftler_ashlands"},
+	fill_ratio = 0.004,
+})
+
+local function dead_tree_column()
+	return {
+		size = {x = 1, y = 3, z = 1},
+		data = {{{name = "craftler_core:dead_tree"}},
+			{{name = "craftler_core:dead_tree"}},
+			{{name = "craftler_core:dead_tree"}}},
+	}
+end
+
+core.register_decoration({
+	name = "craftler_core:dead_tree",
+	deco_type = "schematic",
+	schematic = dead_tree_column(),
+	flags = "place_center_x, place_center_z",
+	place_on = {"craftler_core:ash"},
+	y_min = 1,
+	y_max = 31000,
+	biomes = {"craftler_ashlands"},
+	fill_ratio = 0.01,
 })
 
 -- Tree decoration -----------------------------------------------------------------
