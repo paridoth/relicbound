@@ -11,6 +11,20 @@ local WEAPONS = {
 	"craftler_rpg:arcane_staff",
 }
 
+-- Equippable armor pieces (see armor.lua); ~35% of crate/loot drops are one
+-- of these, rolled with a rarity-based "bonus_armor" meta.
+local ARMOR = {
+	"craftler_rpg:armor_scrap_helmet",
+	"craftler_rpg:armor_scrap_chest",
+	"craftler_rpg:armor_scrap_boots",
+	"craftler_rpg:armor_vault_helmet",
+	"craftler_rpg:armor_vault_chest",
+	"craftler_rpg:armor_vault_boots",
+	"craftler_rpg:armor_rune_helmet",
+	"craftler_rpg:armor_rune_chest",
+	"craftler_rpg:armor_rune_boots",
+}
+
 -- Rarity tiers, bonus damage ranges (min, max), and base drop weights for
 -- crate tiers 1-3. Higher crate tiers shift odds toward better rarities.
 local RARITIES = {
@@ -42,14 +56,29 @@ local function roll_rarity(tier)
 	return #w
 end
 
----Returns an ItemStack of one of the RPG weapons with rarity metadata set:
----rarity name ("Common"|"Uncommon"|"Rare"|"Legendary"), a colorized-style
+---Returns an ItemStack: ~35% of the time a rarity-rolled armor piece (with
+---"bonus_armor" meta), otherwise one of the RPG weapons with rarity metadata
+---set: rarity name ("Common"|"Uncommon"|"Rare"|"Legendary"), a colorized-style
 ---description (e.g. "[Rare] Overclocked Scrap Rifle (+4 DMG)"), and a
 ---"bonus_dmg" meta int.
 function rpg.roll_loot(tier)
 	tier = math.max(1, math.min(3, tier or 1))
 	local rarity = RARITIES[roll_rarity(tier)]
 	local bonus = math.random(rarity.bonus[1], rarity.bonus[2])
+
+	-- ~35% of drops are armor pieces instead of weapons.
+	if math.random(100) <= 35 then
+		local stack = core.ItemStack(ARMOR[math.random(#ARMOR)])
+		if not stack then return nil end
+		local reg = core.registered_items[stack:get_name()]
+		local meta = stack:get_meta()
+		meta:set_string("rarity", rarity.name)
+		meta:set_int("bonus_armor", bonus)
+		meta:set_string("description",
+			(" [%s] %s (+%d ARM)"):format(rarity.name,
+				(reg and reg.description) or "Armor", bonus))
+		return stack
+	end
 
 	local name = WEAPONS[math.random(#WEAPONS)]
 	local stack = core.ItemStack(name)

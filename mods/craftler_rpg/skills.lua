@@ -1,0 +1,142 @@
+-- craftler_rpg/skills.lua: Diablo-style active skills. Three skill items can
+-- be cast from the hotbar (right-click / use) or via /skill <name>. Each has
+-- a per-player cooldown; area damage is applied with punch() so mobs_redo
+-- enemies take knockback + damage naturally.
+
+local rpg = craftler_rpg
+
+-- [player name] = { [skill key] = ready-at time }
+local cooldowns = {}
+
+local SKILLS = {
+	slam = {label = "Power Slam", item = "craftler_rpg:skill_slam", cd = 6},
+	emp = {label = "EMP Pulse", item = "craftler_rpg:skill_emp", cd = 8},
+	nova = {label = "Arcane Nova", item = "craftler_rpg:skill_nova", cd = 10},
+}
+
+---True if the object is a mobs_redo entity named `entity_name`.
+local function is_entity(obj, entity_name)
+	local ok, ent = pcall(function() return obj:get_luaentity() end)
+	return ok and ent ~= nil and ent.name == entity_name
+end
+
+---Damage every mob within `radius` of the player. dmg_fn(obj) returns the
+---fleshy damage dealt to that specific mob. Returns the number of hits.
+local function damage_mobs_aoe(player, radius, dmg_fn)
+	local pos = player:get_pos()
+	if not pos then return 0 end
+	local hits = 0
+	for _, obj in ipairs(core.get_objects_inside_radius(pos, radius)) do
+		if obj ~= player and not obj:is_player() then
+			local hp = obj:get_hp()
+			if hp and hp > 0 then
+				obj:punch(player, 1.0, {
+					full_punch_interval = 1.0,
+					damage_groups = {fleshy = dmg_fn(obj)},
+				})
+				hits = hits + 1
+			end
+		end
+	end
+	return hits
+end
+
+---Cast a skill for a player; returns success and a message.
+local function cast_skill(key, player)
+	local skill = SKILLS[key]
+	if not skill then return false, "Unknown skill." end
+
+	local name = player:get_player_name()
+	local now = os.clock()
+	cooldowns[name] = cooldowns[name] or {}
+	local until_time = cooldowns[name][key] or 0
+	if now < until_time then
+		return false, ("On cooldown: %.1fs remaining."):format(until_time - now)
+	end
+	cooldowns[name][key] = now + skill.cd
+
+	local stats = rpg.get_stats(player)
+	local hits = 0
+
+	if key == "slam" then
+		-- Power Slam: heavy blow to everything adjacent.
+		hits = damage_mobs_aoe(player, 4.5, function()
+			return 8 + stats.might * 2
+		end)
+	elseif key == "emp" then
+		-- EMP Pulse: tech shockwave; double damage vs Vault Bots.
+		hits = damage_mobs_aoe(player, 6, function(obj)
+			local dmg = 6 + stats.tech * 2.5
+			if is_entity(obj, "craftler_rpg:vault_bot") then
+				dmg = dmg * 2
+			end
+			return dmg
+		end)
+	elseif key == "nova" then
+		-- Arcane Nova: heal self, then burst arcane damage outward.
+		local heal = 4 + stats.arcane
+		local props = player:get_properties()
+		local max_hp = (props and props.hp_max) or 20
+		player:set_hp(math.min(player:get_hp() + heal, max_hp))
+		hits = damage_mobs_aoe(player, 5, function()
+			return 5 + stats.arcane * 2
+		end)
+	end
+
+	core.chat_send_player(name, ("[Skill] %s hits %d target(s)."):format(
+		skill.label, hits))
+	return true, ("%s! (%d hits)"):format(skill.label, hits)
+end
+
+core.register_on_leaveplayer(function(player)
+	cooldowns[player:get_player_name()] = nil
+end)
+
+-- ---------------------------------------------------------------------------
+-- Skill items (use from hotbar or right-click in inventory)
+-- ---------------------------------------------------------------------------
+
+for key, skill in pairs(SKILLS) do
+	local texture = skill.item:sub(#"craftler_rpg:" + 1) .. ".png"
+	core.register_craftitem(skill.item, {
+		description = skill.label .. " Scroll (CD " .. skill.cd .. "s)",
+		inventory_image = texture,
+		on_use = function(itemstack, user)
+			cast_skill(key, user)
+			return itemstack
+		end,
+		on_secondary_use = function(itemstack, user)
+			cast_skill(key, user)
+			return itemstack
+		end,
+	})
+end
+
+-- ---------------------------------------------------------------------------
+-- Chat commands
+-- ---------------------------------------------------------------------------
+
+core.register_chatcommand("skill", {
+	description = "Cast an active skill (slam, emp, nova)",
+	params = "<slam|emp|nova>",
+	func = function(name, param)
+		local player = core.get_player_by_name(name)
+		if not player then return false, "Player not found." end
+		param = param:match("^(%a+)") or ""
+		return cast_skill(param, player)
+	end,
+})
+
+core.register_chatcommand("give_skills", {
+	description = "Receive all three skill scrolls for testing",
+	func = function(name, _)
+		local player = core.get_player_by_name(name)
+		if not player then return false, "Player not found." end
+		for _, skill in pairs(SKILLS) do
+			player:get_inventory():add_item("main", core.ItemStack(skill.item))
+		end
+		return true, "Skill scrolls added to your inventory."
+	end,
+})
+
+core.log("action", "craftler_rpg skills subsystem loaded")

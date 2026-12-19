@@ -9,3 +9,4 @@
 *~
 *.bak.pi-live.log
 .pi-prompt.txt
+.pi-live.log

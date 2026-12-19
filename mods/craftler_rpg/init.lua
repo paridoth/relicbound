@@ -140,6 +140,27 @@ sfinv.register_page("craftler_rpg:character", {
 			y = y + 1.0
 		end
 
+		-- Equipment readout (provided by armor.lua).
+		if rpg.get_equipped and rpg.get_total_armor then
+			local eq = rpg.get_equipped(player)
+			local function equip_label(slot)
+				local stack = eq[slot]
+				if not stack then return "(none)" end
+				local reg = core.registered_items[stack:get_name()]
+				return (reg and reg.description) or stack:get_name()
+			end
+			fs = fs .. ("\nlabel[0.5,%.1f;== Equipment ==]"
+				.. "\nlabel[0.5,%.1f;Head: %s]"
+				.. "\nlabel[0.5,%.1f;Chest: %s]"
+				.. "\nlabel[0.5,%.1f;Boots: %s]"
+				.. "\nlabel[0.5,%.1f;Total Armor: %d]"):format(
+				7.2,
+				8.0, equip_label("head"),
+				8.8, equip_label("chest"),
+				9.6, equip_label("boots"),
+				10.4, rpg.get_total_armor(player))
+		end
+
 		return sfinv.make_formspec(player, context, fs, false)
 	end,
 
@@ -350,6 +371,8 @@ for name, def in pairs(ranged_defs) do
 	})
 end
 
+dofile(modpath .. "/armor.lua")
+dofile(modpath .. "/skills.lua")
 dofile(modpath .. "/loot.lua")
 dofile(modpath .. "/enemies.lua")
 
