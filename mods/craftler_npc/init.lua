@@ -1,0 +1,293 @@
+-- craftler_npc: LLM-powered NPCs for Craftler
+
+local modname = core.get_current_modname()
+local modpath = core.get_modpath(modname)
+
+local Generator = dofile(modpath .. "/generator.lua")
+local LLM = dofile(modpath .. "/llm.lua")
+
+-- HTTP API ------------------------------------------------------------------
+
+local http_api = core.request_http_api()
+if not http_api then
+	core.log("warning", "craftler_npc: no HTTP API! Add 'craftler_npc' to "
+		.. "secure.http_mods in minetest.conf to enable LLM chat.")
+end
+
+local DEFAULT_URL = "http://100.83.48.106:8080/v1/chat/completions"
+local DEFAULT_MODEL = "qwen4-35b-a3b"
+
+local llm_client = LLM.new(http_api, {
+	url = core.settings:get("craftler_npc.llm_url") or DEFAULT_URL,
+	model = core.settings:get("craftler_npc.llm_model") or DEFAULT_MODEL,
+	api_key = core.settings:get("craftler_npc.llm_api_key") or "",
+	timeout = tonumber(core.settings:get("craftler_npc.llm_timeout")) or 30,
+	max_tokens = tonumber(core.settings:get("craftler_npc.llm_max_tokens")) or 180,
+})
+
+-- Entity registration --------------------------------------------------------
+
+local HISTORY_CAP = 10
+local WALK_SPEED = 1.5
+local STATE_MIN = 3
+local STATE_MAX = 6
+local DIALOG_LOOK_TIMEOUT = 15
+
+-- Dialog plumbing (forward-declared so NPC on_step can inspect it) ------------
+local pending_dialogs = {} -- player name -> {entity = ref}
+
+local function cube_textures(hex)
+	local tex = "craftler_stone.png^[colorize:" .. (hex or "#ffffff") .. ":140"
+	return {tex, tex, tex, tex, tex, tex}
+end
+
+core.register_entity("craftler_npc:villager", {
+	initial_properties = {
+		visual = "cube",
+		visual_size = {x = 0.7, y = 1.5, z = 0.7},
+		textures = cube_textures("#ffffff"),
+		hp_max = 20,
+		physical = true,
+		stepheight = 1.1,
+		collisionbox = {-0.3, -0.7, -0.3, 0.3, 0.7, 0.3},
+		pointable = true,
+	},
+
+	on_activate = function(self, staticdata)
+		self.persona = nil
+		self.history = {}
+		if staticdata and staticdata ~= "" then
+			local data = core.deserialize(staticdata)
+			if type(data) == "table" then
+				self.persona = data.persona
+				self.history = type(data.history) == "table" and data.history or {}
+			end
+		end
+		if not self.persona then
+			self.persona = Generator.generate_persona(math.random(1, 2147483646))
+		end
+		local p = self.persona
+		self.object:set_properties({
+			textures = cube_textures(p.color),
+			nametag = ("%s (%s)"):format(p.name, p.role),
+			stepheight = 1.1,
+		})
+		-- Fall under gravity and settle on the ground.
+		self.object:set_acceleration({x = 0, y = -9.81, z = 0})
+	end,
+
+	get_staticdata = function(self)
+		return core.serialize({persona = self.persona, history = self.history})
+	end,
+
+	-- Wander/idle state machine -------------------------------------------------
+	on_step = function(self, dtime)
+		local obj = self.object
+		if not obj then return end
+
+		-- While chatting with a player, stand still and face them.
+		if self._dialog_until and os.time() < self._dialog_until then
+			self.state = "idle"
+			self.timer = 0
+			local pending = pending_dialogs
+			for name in pairs(pending) do
+				if pending[name] and pending[name].entity == self then
+					local player = core.get_player_by_name(name)
+					if player then
+						local to_player = vector.subtract(player:get_pos(), obj:get_pos())
+						obj:set_yaw(math.atan2(-to_player.x, -to_player.z))
+					end
+					break
+				end
+			end
+			local vel = obj:get_velocity()
+			if vel then
+				obj:set_velocity({x = 0, y = vel.y, z = 0})
+			end
+			return
+		end
+		self._dialog_until = nil
+
+		-- Alternate between idle and walk every 3-6 seconds.
+		self.timer = (self.timer or 0) + dtime
+		if self.timer >= (self.state_time or STATE_MAX) then
+			self.timer = 0
+			self.state_time = math.random(STATE_MIN * 10, STATE_MAX * 10) / 10
+			if self.state == "walk" then
+				self.state = "idle"
+			else
+				self.state = "walk"
+				local yaw = math.random() * 2 * math.pi
+				self.move_dir = {x = -math.sin(yaw), z = -math.cos(yaw)}
+				obj:set_yaw(yaw)
+			end
+		end
+
+		-- Apply horizontal velocity when walking, preserve vertical (gravity).
+		local vel = obj:get_velocity()
+		if not vel then return end
+		if self.state == "walk" and self.move_dir then
+			obj:set_velocity({
+				x = self.move_dir.x * WALK_SPEED,
+				y = vel.y,
+				z = self.move_dir.z * WALK_SPEED,
+			})
+		else
+			obj:set_velocity({x = 0, y = vel.y, z = 0})
+		end
+	end,
+
+	on_rightclick = function(self, clicker)
+		if not clicker or not clicker:is_player() then return end
+		local name = clicker:get_player_name()
+		self._dialog_until = os.time() + DIALOG_LOOK_TIMEOUT
+		craftler_npc_show_dialog(name, self)
+	end,
+})
+
+-- Dialog formspec + chat plumbing -------------------------------------------
+
+function craftler_npc_append_history(self, role, content)
+	table.insert(self.history, {role = role, content = content})
+	while #self.history > HISTORY_CAP do
+		table.remove(self.history, 1)
+	end
+end
+
+local function format_dialog_log(history)
+	local lines = {}
+	for _, msg in ipairs(history) do
+		lines[#lines + 1] = ("[%s] %s"):format(
+			msg.role == "user" and "You" or "NPC", msg.content)
+	end
+	return table.concat(lines, "\n")
+end
+
+local function dialog_formspec(self, status_text)
+	local p = self.persona
+	local esc = core.formspec_escape
+	local lines = {
+		"size[8.5,8.2]",
+		("label[0.3,0.1;%s — %s]"):format(esc(p.name), esc(p.role)),
+		("textarea[0.5,0.8;7.8,5.4;;Dialogue;%s]"):format(esc(format_dialog_log(self.history))),
+		"field[0.5,6.6;6.2,1;msg;Say something:;]",
+		"button[6.6,6.3;1.5,1;send;Send]",
+	}
+	if status_text and status_text ~= "" then
+		lines[#lines + 1] = ("label[0.3,7.5;%s]"):format(esc(status_text))
+	end
+	return table.concat(lines, "\n")
+end
+
+function craftler_npc_show_dialog(player_name, self, status_text)
+	-- Keep wandering paused while this player is in dialogue with the NPC.
+	if type(self) == "table" and self.on_rightclick then
+		self._dialog_until = os.time() + DIALOG_LOOK_TIMEOUT
+	end
+	local formspec = dialog_formspec(self, status_text)
+	core.show_formspec(player_name, "craftler_npc:chat", formspec)
+	-- Keep the entity around briefly so async LLM replies can update the formspec.
+	pending_dialogs[player_name] = {entity = self}
+end
+
+local function send_to_llm(player_name, self, user_text)
+	local p = self.persona
+	craftler_npc_append_history(self, "user", user_text)
+	craftler_npc_show_dialog(player_name, self, p.name .. " is thinking...")
+
+	-- Build message list from persona + recent history.
+	local messages = {{role = "system", content = Generator.build_system_prompt(p)}}
+	for _, msg in ipairs(self.history) do
+		table.insert(messages, msg)
+	end
+
+	llm_client:chat(p.id, messages, function(reply, err)
+		-- Only update the player's formspec if it's still the same NPC.
+		local pending = pending_dialogs[player_name]
+		if not pending or pending.entity ~= self then return end
+		if reply then
+			craftler_npc_append_history(self, "assistant", reply)
+			core.show_formspec(player_name, "craftler_npc:chat",
+				dialog_formspec(self, ""))
+		else
+			core.show_formspec(player_name, "craftler_npc:chat",
+				dialog_formspec(self, "Error: " .. tostring(err)))
+		end
+	end)
+end
+
+core.register_on_player_receive_fields(function(player, formname, fields)
+	if formname ~= "craftler_npc:chat" then return end
+	local name = player:get_player_name()
+	local pending = pending_dialogs[name]
+	if not pending then return end
+	if fields.send and fields.msg and fields.msg ~= "" then
+		send_to_llm(name, pending.entity, fields.msg)
+	end
+end)
+
+-- Chat commands ---------------------------------------------------------------
+
+local function spawn_npc(player_name)
+	local player = core.get_player_by_name(player_name)
+	if not player then return nil end
+	local persona = Generator.generate_persona(math.random(1, 2147483646))
+	local pos = player:get_pos()
+	if not pos then return nil end
+	local dir = player:get_look_horizontal() or 0
+	local front = vector.add(pos, vector.multiply({
+		x = math.sin(-dir), y = 0, z = math.cos(-dir)
+	}, 2))
+	local staticdata = core.serialize({persona = persona, history = {}})
+	local obj = core.add_entity(front, "craftler_npc:villager", staticdata)
+	if not obj then return nil end
+	obj:set_yaw(dir + math.pi)
+	core.chat_send_player(player_name, ("Spawned %s the %s!"):format(
+		persona.name, persona.role))
+	return obj
+end
+
+core.register_chatcommand("spawn_npc", {
+	description = "Spawn a randomly generated NPC in front of you.",
+	func = function(name)
+		local obj = spawn_npc(name)
+		if not obj then
+			return false, "Could not spawn an NPC here."
+		end
+		return true, ""
+	end,
+})
+
+local test_counter = 0
+
+core.register_chatcommand("npc_test", {
+	description = "Send a quick test message to a temporary NPC persona.",
+	params = "[message]",
+	func = function(name, param)
+		local player = core.get_player_by_name(name)
+		if not player then return false, "Player not found." end
+
+		test_counter = test_counter + 1
+		local persona = Generator.generate_persona(
+			os.time() % 2147483646 + test_counter)
+		local prompt = param ~= "" and param or "Hello, who are you?"
+		local messages = {
+			{role = "system", content = Generator.build_system_prompt(persona)},
+			{role = "user", content = prompt},
+		}
+
+		llm_client:chat("test_" .. name, messages, function(reply, err)
+			if reply then
+				core.chat_send_player(name, ("[%s]: %s")
+					:format(persona.name, reply))
+			else
+				core.chat_send_player(name,
+					("NPC test failed (%s): %s")
+						:format(persona.name, tostring(err)))
+			end
+		end)
+		return true, ("Asking %s the %s..."):format(persona.name, persona.role)
+	end,
+})
+
+core.log("action", "craftler_npc loaded")

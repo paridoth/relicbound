@@ -7,4 +7,5 @@
 .DS_Store
 *.swp
 *~
-*.bak
+*.bak.pi-live.log
+.pi-prompt.txt

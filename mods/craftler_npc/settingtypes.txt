@@ -1,0 +1,7 @@
+# LLM settings for craftler_npc
+
+craftler_npc.llm_url (LLM Chat Completions URL) string http://100.83.48.106:8080/v1/chat/completions
+craftler_npc.llm_model (LLM Model ID) string qwen4-35b-a3b
+craftler_npc.llm_api_key (LLM API Bearer Token) string
+craftler_npc.llm_timeout (HTTP timeout in seconds) int 30 5 120
+craftler_npc.llm_max_tokens (Max response tokens) int 180 32 1024
