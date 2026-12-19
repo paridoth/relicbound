@@ -372,6 +372,7 @@ for name, def in pairs(ranged_defs) do
 end
 
 dofile(modpath .. "/armor.lua")
+dofile(modpath .. "/craft.lua")
 dofile(modpath .. "/skills.lua")
 dofile(modpath .. "/loot.lua")
 dofile(modpath .. "/enemies.lua")
