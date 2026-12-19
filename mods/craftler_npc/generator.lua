@@ -102,8 +102,9 @@ function Generator.generate_persona(seed)
 end
 
 ---Build a concise in-character system prompt for the LLM.
--- extra_ctx (optional table): {reps = {faction_id -> reputation}} so the
--- NPC knows how the player is regarded by their faction.
+-- extra_ctx (optional table): {reps = {faction_id -> reputation},
+-- memories = {"Traded gear with <player>", ...}} so the NPC knows how the
+-- player is regarded by their faction and remembers past favors/trades.
 function Generator.build_system_prompt(persona, extra_ctx)
 	local parts = {
 		("You are %s, a %s in the world of Craftler.")
@@ -126,6 +127,12 @@ function Generator.build_system_prompt(persona, extra_ctx)
 	if persona.faction_name then
 		parts[#parts + 1] = ("You belong to the faction %s, an ideology of %s.")
 			:format(persona.faction_name, persona.faction_ideology or "unknown ideals")
+	end
+
+	-- Past favors/trades recorded via craftler_npc (self.memory).
+	if extra_ctx and type(extra_ctx.memories) == "table" and #extra_ctx.memories > 0 then
+		parts[#parts + 1] = ("You remember these past encounters with the person "
+			.. "you speak with: %s."):format(table.concat(extra_ctx.memories, "; "))
 	end
 
 	-- Player reputation & stance with the NPC's faction.

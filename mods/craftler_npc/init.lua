@@ -5,6 +5,7 @@ local modpath = core.get_modpath(modname)
 
 local Generator = dofile(modpath .. "/generator.lua")
 local LLM = dofile(modpath .. "/llm.lua")
+local Trade = dofile(modpath .. "/trade.lua")
 
 -- HTTP API ------------------------------------------------------------------
 
@@ -75,12 +76,14 @@ core.register_entity("craftler_npc:villager", {
 	on_activate = function(self, staticdata)
 		self.persona = nil
 		self.history = {}
+		self.memory = {}
 		local data = nil
 		if staticdata and staticdata ~= "" then
 			data = core.deserialize(staticdata)
 			if type(data) == "table" then
 				self.persona = data.persona
 				self.history = type(data.history) == "table" and data.history or {}
+				self.memory = type(data.memory) == "table" and data.memory or {}
 			end
 		end
 		if not self.persona then
@@ -109,7 +112,7 @@ core.register_entity("craftler_npc:villager", {
 
 	get_staticdata = function(self)
 		return core.serialize({persona = self.persona, history = self.history,
-			following = self.following})
+			memory = self.memory, following = self.following})
 	end,
 
 	-- Wander/idle state machine -------------------------------------------------
@@ -227,15 +230,16 @@ local function dialog_formspec(self, status_text)
 	local p = self.persona
 	local esc = core.formspec_escape
 	local lines = {
-		"size[8.5,8.2]",
+		"size[11,8.4]",
 		("label[0.3,0.1;%s — %s]"):format(esc(p.name), esc(p.role)),
-		("textarea[0.5,0.8;7.8,5.4;;Dialogue;%s]"):format(esc(format_dialog_log(self.history))),
+		("textarea[0.5,0.8;7.6,5.4;;Dialogue;%s]"):format(esc(format_dialog_log(self.history))),
 		"field_close_on_enter[msg;false]",
-		"field[0.5,6.6;6.2,1;msg;Say something:;]",
-		"button[6.6,6.3;1.5,1;send;Send]",
+		"field[0.5,6.6;5.6,1;msg;Say something:;]",
+		"button[6.3,6.4;1.8,1;send;Send]",
+		"button[8.3,6.4;2.5,1;trade;Trade / Services]",
 	}
 	if status_text and status_text ~= "" then
-		lines[#lines + 1] = ("label[0.3,7.5;%s]"):format(esc(status_text))
+		lines[#lines + 1] = ("label[0.3,7.6;%s]"):format(esc(status_text))
 	end
 	return table.concat(lines, "\n")
 end
@@ -306,14 +310,23 @@ local function apply_action_tags(reply, player_name, self)
 	return reply
 end
 
--- Builds the extra context (player reputation per faction) for prompts.
-local function build_extra_ctx(player_name)
-	if not craftler_factions or not craftler_lore then return nil end
-	local reps = {}
-	for _, fac in ipairs(craftler_lore.get_world().factions) do
-		reps[fac.id] = craftler_factions.get_rep(player_name, fac.id)
+-- Builds the extra context (player reputation per faction + NPC memories)
+-- for prompts.
+local function build_extra_ctx(player_name, self)
+	local ctx = {}
+	if self and type(self.memory) == "table" and #self.memory > 0 then
+		ctx.memories = self.memory
 	end
-	return {player_name = player_name, reps = reps}
+	if craftler_factions and craftler_lore then
+		local reps = {}
+		for _, fac in ipairs(craftler_lore.get_world().factions) do
+			reps[fac.id] = craftler_factions.get_rep(player_name, fac.id)
+		end
+		ctx.player_name = player_name
+		ctx.reps = reps
+	end
+	if next(ctx) == nil then return nil end
+	return ctx
 end
 
 local function send_to_llm(player_name, self, user_text)
@@ -322,7 +335,7 @@ local function send_to_llm(player_name, self, user_text)
 	craftler_npc_show_dialog(player_name, self, p.name .. " is thinking...")
 
 	-- Build message list from persona + recent history.
-	local extra_ctx = build_extra_ctx(player_name)
+	local extra_ctx = build_extra_ctx(player_name, self)
 	local messages = {{role = "system",
 		content = Generator.build_system_prompt(p, extra_ctx)}}
 	for _, msg in ipairs(self.history) do
@@ -352,6 +365,10 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 	if not pending then return end
 	local sent_by_button = fields.send
 	local sent_by_enter = fields.key_enter or (fields.key_enter_field == "msg")
+	if fields.trade then
+		Trade.show(name, pending.entity)
+		return
+	end
 	if (sent_by_button or sent_by_enter) and fields.msg and fields.msg ~= "" then
 		send_to_llm(name, pending.entity, fields.msg)
 	end
