@@ -36,6 +36,88 @@ core.register_craft({
 	recipe = {"craftler_core:stone"},
 })
 
+-- Wood ------------------------------------------------------------------------
+
+core.register_node("craftler_core:wood", {
+	description = "Wood Planks",
+	tiles = {"craftler_wood.png"},
+	groups = {snappy = 1, choppy = 2, flammable = 1, wood = 1},
+	drop = "self",
+})
+
+core.register_craft({
+	type = "shapeless",
+	output = "craftler_core:wood 4",
+	recipe = {"craftler_core:tree"},
+})
+
+-- Salvaged scrap -----------------------------------------------------------------
+
+core.register_craftitem("craftler_core:scrap", {
+	description = "Salvaged Scrap",
+	inventory_image = "craftler_scrap.png",
+})
+
+-- Tools ---------------------------------------------------------------------------
+
+core.register_tool("craftler_core:pick_stone", {
+	description = "Stone Pickaxe",
+	inventory_image = "craftler_pick_stone.png",
+	tool_capabilities = {
+		punch_attack_uses = 60,
+		dig_implied = {cracky = 1, level = 1},
+		damage_groups = {fleshy = 3},
+	}
+})
+
+core.register_tool("craftler_core:pick_scrap", {
+	description = "Scrap Pickaxe",
+	inventory_image = "craftler_pick_scrap.png",
+	tool_capabilities = {
+		punch_attack_uses = 120,
+		dig_implied = {cracky = 1, level = 2},
+		damage_groups = {fleshy = 4},
+	}
+})
+
+core.register_tool("craftler_core:sword_scrap", {
+	description = "Scrap Blade",
+	inventory_image = "craftler_sword_scrap.png",
+	tool_capabilities = {
+		punch_attack_uses = 90,
+		damage_groups = {fleshy = 6},
+	}
+})
+
+-- Tool crafting recipes (standard 3x3 shapes).
+
+core.register_craft({
+	output = "craftler_core:pick_stone",
+	recipe = {
+		"craftler_core:cobble", "craftler_core:cobble", "craftler_core:cobble",
+		"", "craftler_core:tree", "",
+		"", "craftler_core:tree", "",
+	}
+})
+
+core.register_craft({
+	output = "craftler_core:pick_scrap",
+	recipe = {
+		"craftler_core:scrap", "craftler_core:scrap", "craftler_core:scrap",
+		"", "craftler_core:tree", "",
+		"", "craftler_core:tree", "",
+	}
+})
+
+core.register_craft({
+	output = "craftler_core:sword_scrap",
+	recipe = {
+		"", "craftler_core:scrap", "",
+		"", "craftler_core:scrap", "",
+		"", "craftler_core:tree", "",
+	}
+})
+
 -- Grass (dirt with a green top overlay) --------------------------------------
 
 core.register_node("craftler_core:grass", {
@@ -261,6 +343,37 @@ core.register_chatcommand("nv", {
 	func = toggle_night_vision,
 })
 
+-- Co-op friendly deaths: keep tools/weapons in the player's inventory and
+-- only drop loose scrap at the death position (cancel default drops).
+core.register_on_dieplayer(function(player)
+	local pos = player:get_pos()
+	if not pos then return true end
+
+	local inv = player:get_inventory()
+	local scrap_count = 0
+	if inv then
+		-- Strip loose scrap from the inventory; everything else (tools and
+		-- weapons) is kept by canceling the default item drop.
+		for _, listname in ipairs({"main", "craft"}) do
+			for i = 1, inv:get_size(listname) do
+				local stack = inv:get_stack(listname, i)
+				if stack:get_name() == "craftler_core:scrap" then
+					scrap_count = scrap_count + stack:get_count()
+					stack:take_item() -- empty the slot in place
+					inv:set_stack(listname, i, stack)
+				end
+			end
+		end
+	end
+
+	if scrap_count > 0 then
+		core.add_item(pos, {name = "craftler_core:scrap", count = scrap_count})
+	end
+
+	-- Cancel default drops so tools/weapons are not thrown on the ground.
+	return true
+end)
+
 -- Clean up on leave.
 core.register_on_leaveplayer(function(player)
 	local name = player:get_player_name()
@@ -277,3 +390,4 @@ core.register_alias("default:sand", "craftler_core:sand")
 core.register_alias("default:water_source", "craftler_core:water_source")
 core.register_alias("default:tree", "craftler_core:tree")
 core.register_alias("default:leaves", "craftler_core:leaves")
+core.register_alias("default:wood", "craftler_core:wood")

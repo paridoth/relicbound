@@ -1,0 +1,119 @@
+-- craftler_rpg/loot.lua: Diablo-style rarity loot, weapons with rolled
+-- bonuses, loot crates, and the /give_loot command.
+
+local rpg = craftler_rpg
+
+local WEAPONS = {
+	"craftler_rpg:rune_blade",
+	"craftler_rpg:power_sledge",
+	"craftler_rpg:scrap_rifle",
+	"craftler_rpg:energy_blaster",
+	"craftler_rpg:arcane_staff",
+}
+
+-- Rarity tiers, bonus damage ranges (min, max), and base drop weights for
+-- crate tiers 1-3. Higher crate tiers shift odds toward better rarities.
+local RARITIES = {
+	{name = "Common", bonus = {0, 1}},
+	{name = "Uncommon", bonus = {1, 2}},
+	{name = "Rare", bonus = {2, 4}},
+	{name = "Legendary", bonus = {4, 7}},
+}
+
+local CRATE_WEIGHTS = {
+	{60, 35, 18, 7}, -- tier 1: mostly common
+	{35, 40, 20, 5}, -- tier 2: better odds
+	{15, 35, 35, 15}, -- tier 3: legendary hunting grounds
+}
+
+---Pick a rarity index (1..4) using tier-dependent weights.
+local function roll_rarity(tier)
+	local w = CRATE_WEIGHTS[tier] or CRATE_WEIGHTS[1]
+	local total = 0
+	for _, v in ipairs(w) do total = total + v end
+	local roll = math.random(total)
+	local acc = 0
+	for i, v in ipairs(w) do
+		acc = acc + v
+		if roll <= acc then
+			return i
+		end
+	end
+	return #w
+end
+
+---Returns an ItemStack of one of the RPG weapons with rarity metadata set:
+---rarity name ("Common"|"Uncommon"|"Rare"|"Legendary"), a colorized-style
+---description (e.g. "[Rare] Overclocked Scrap Rifle (+4 DMG)"), and a
+---"bonus_dmg" meta int.
+function rpg.roll_loot(tier)
+	tier = math.max(1, math.min(3, tier or 1))
+	local rarity = RARITIES[roll_rarity(tier)]
+	local bonus = math.random(rarity.bonus[1], rarity.bonus[2])
+
+	local name = WEAPONS[math.random(#WEAPONS)]
+	local stack = core.ItemStack(name)
+	if not stack then return nil end
+
+	local reg = core.registered_items[name]
+	local base_desc = (reg and reg.description) or "Weapon"
+
+	local meta = stack:get_meta()
+	meta:set_string("rarity", rarity.name)
+	meta:set_int("bonus_dmg", bonus)
+	meta:set_string("description",
+		(" [%s] %s (+%d DMG)"):format(rarity.name, base_desc, bonus))
+
+	return stack
+end
+
+-- ---------------------------------------------------------------------------
+-- Loot crate node
+-- ---------------------------------------------------------------------------
+
+core.register_node("craftler_rpg:loot_crate", {
+	description = "Loot Crate",
+	tiles = {"craftler_loot_crate.png"},
+	groups = {choppy = 2, oddly_breakable_by_hand = 1},
+
+	after_place_node = function(pos)
+		core.swap_node(pos, {name = "craftler_rpg:loot_crate",
+			param2 = math.random(1, 3)})
+	end,
+
+	on_rightclick = function(pos, node, clicker)
+		local name = clicker:get_player_name()
+		local stack = rpg.roll_loot(node.param2 or 1)
+		if not stack then return end
+		if not clicker:get_inventory():room_for_item("main", stack) then
+			core.chat_send_player(name, "[RPG] Your inventory is full!")
+			return
+		end
+		clicker:get_inventory():add_item("main", stack)
+		local meta = stack:get_meta()
+		core.chat_send_player(name, ("Received: %s"):format(
+			meta:get_string("description")))
+		core.swap_node(pos, {name = "air"})
+	end,
+})
+
+-- ---------------------------------------------------------------------------
+-- /give_loot [1|2|3] command
+-- ---------------------------------------------------------------------------
+
+core.register_chatcommand("give_loot", {
+	description = "Receive a rolled rarity weapon (tier 1-3)",
+	params = "<1|2|3>",
+	func = function(name, param)
+		local player = core.get_player_by_name(name)
+		if not player then return false, "Player not found." end
+		local tier = tonumber(param) or 1
+		tier = math.max(1, math.min(3, math.floor(tier)))
+		local stack = rpg.roll_loot(tier)
+		if not stack then return false, "Loot roll failed." end
+		player:get_inventory():add_item("main", stack)
+		return true, "Received: " .. stack:get_name()
+	end,
+})
+
+core.log("action", "craftler_rpg loot subsystem loaded")

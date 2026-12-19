@@ -72,7 +72,7 @@ function Generator.generate_persona(seed)
 	local t2 = t1
 	while t2 == t1 do t2 = pick(rng, traits) end
 
-	return {
+	local persona = {
 		id = "npc_" .. tostring(math.floor(seed)),
 		name = pick(rng, first_names) .. " " .. pick(rng, epithets),
 		role = pick(rng, roles),
@@ -81,20 +81,78 @@ function Generator.generate_persona(seed)
 		quirk = pick(rng, quirks),
 		color = hex_color(rng),
 	}
+
+	-- Tie the NPC to a random world faction when craftler_lore is available.
+	if craftler_lore and craftler_lore.get_world then
+		local ok, world = pcall(craftler_lore.get_world)
+		if ok and type(world) == "table" and world.factions
+				and #world.factions > 0 then
+			local fac = pick(rng, world.factions)
+			if not persona.faction_id then
+				persona.faction_id = fac.id
+				persona.faction_name = fac.name
+				persona.faction_ideology = fac.ideology
+				-- Tint the NPC with the faction's color.
+				persona.color = fac.color
+			end
+		end
+	end
+
+	return persona
 end
 
 ---Build a concise in-character system prompt for the LLM.
-function Generator.build_system_prompt(persona)
-	return table.concat({
+-- extra_ctx (optional table): {reps = {faction_id -> reputation}} so the
+-- NPC knows how the player is regarded by their faction.
+function Generator.build_system_prompt(persona, extra_ctx)
+	local parts = {
 		("You are %s, a %s in the world of Craftler.")
 			:format(persona.name, persona.role or "villager"),
 		("Personality: you are %s and %s.")
 			:format(persona.traits[1], persona.traits[2]),
 		"Speech style: you " .. (persona.speech_style or "speak plainly") .. ".",
 		"Quirk: " .. (persona.quirk or "you have no particular quirk") .. ".",
-		"Stay in character at all times. Never mention being an AI, a language model, or a program.",
-		"Keep replies brief: 1-3 sentences.",
-	}, " ")
+	}
+
+	-- World lore summary from craftler_lore.
+	if craftler_lore and craftler_lore.get_prompt_summary then
+		local ok, summary = pcall(craftler_lore.get_prompt_summary)
+		if ok and type(summary) == "string" then
+			parts[#parts + 1] = "World lore: " .. summary
+		end
+	end
+
+	-- NPC faction identity.
+	if persona.faction_name then
+		parts[#parts + 1] = ("You belong to the faction %s, an ideology of %s.")
+			:format(persona.faction_name, persona.faction_ideology or "unknown ideals")
+	end
+
+	-- Player reputation & stance with the NPC's faction.
+	if extra_ctx and type(extra_ctx.reps) == "table" and persona.faction_id then
+		local rep = extra_ctx.reps[persona.faction_id]
+		if type(rep) == "number" then
+			local stance
+			if rep < -25 then stance = "Hostile"
+			elseif rep < 10 then stance = "Wary"
+			elseif rep < 50 then stance = "Friendly"
+			else stance = "Allied" end
+			parts[#parts + 1] = ("The person you speak with has a reputation of %d "
+				.. "with your faction, making them %s toward you.")
+				:format(rep, stance)
+		end
+	end
+
+	parts[#parts + 1] = "Stay in character at all times. Never mention being an AI, a language model, or a program."
+	parts[#parts + 1] = "Keep replies brief: 1-3 sentences."
+	parts[#parts + 1] = "You may optionally append exactly one action tag at the very end "
+		.. "of a reply when appropriate: [REP +5] or [REP -5] to adjust the player's "
+		.. "standing with your faction, [SHARE_LORE] to share a piece of world lore, or "
+		.. "[RECRUIT] only if the player asks you to team up and their stance toward "
+		.. "you is Friendly or Allied. Use a tag at most once per reply, never otherwise, "
+		.. "and never mention the tags."
+
+	return table.concat(parts, " ")
 end
 
 return Generator

@@ -232,6 +232,25 @@ core.register_chatcommand("showcase", {
 			end
 		end)
 
+		-- Combat/loot test corner: crate + enemies on the far plaza edge.
+		core.after(0.55, function()
+			-- Two loot crates along the far edge of the plaza floor.
+			if core.registered_nodes["craftler_rpg:loot_crate"] then
+				for _, dx in ipairs({-2, 2}) do
+					core.set_node({x = fx1 - 3 + dx, y = sy + 1,
+						z = fz1 - 3}, {name = "craftler_rpg:loot_crate"})
+				end
+			end
+			-- Spawn a vault bot and stone guardian for immediate combat tests.
+			if mobs and mobs.add_mob then
+				local corner = fx0 + 4
+				mobs:add_mob({x = corner + 0.5, y = sy + 1, z = fz0 + 8 + 0.5},
+					{name = "craftler_rpg:vault_bot"})
+				mobs:add_mob({x = corner + 2 + 0.5, y = sy + 1,
+					z = fz0 + 12 + 0.5}, {name = "craftler_rpg:stone_guardian"})
+			end
+		end)
+
 		-- Farm animals on the grass edge, if mobs_animal is loaded.
 		local animal_spots = {
 			"mobs_animal:cow", "mobs_animal:sheep", "mobs_animal:chicken",

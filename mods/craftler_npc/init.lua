@@ -75,8 +75,9 @@ core.register_entity("craftler_npc:villager", {
 	on_activate = function(self, staticdata)
 		self.persona = nil
 		self.history = {}
+		local data = nil
 		if staticdata and staticdata ~= "" then
-			local data = core.deserialize(staticdata)
+			data = core.deserialize(staticdata)
 			if type(data) == "table" then
 				self.persona = data.persona
 				self.history = type(data.history) == "table" and data.history or {}
@@ -85,10 +86,19 @@ core.register_entity("craftler_npc:villager", {
 		if not self.persona then
 			self.persona = Generator.generate_persona(math.random(1, 2147483646))
 		end
+		if type(data) == "table" then
+			self.following = data.following or nil
+		else
+			self.following = nil
+		end
 		local p = self.persona
+		local label = ("%s (%s)"):format(p.name, p.role)
+		if p.faction_name then
+			label = ("%s (%s | %s)"):format(p.name, p.role, p.faction_name)
+		end
 		self.object:set_properties({
 			textures = npc_textures(p.color),
-			nametag = ("%s (%s)"):format(p.name, p.role),
+			nametag = label,
 			stepheight = 1.1,
 		})
 		self._anim_state = nil
@@ -98,7 +108,8 @@ core.register_entity("craftler_npc:villager", {
 	end,
 
 	get_staticdata = function(self)
-		return core.serialize({persona = self.persona, history = self.history})
+		return core.serialize({persona = self.persona, history = self.history,
+			following = self.following})
 	end,
 
 	-- Wander/idle state machine -------------------------------------------------
@@ -131,7 +142,31 @@ core.register_entity("craftler_npc:villager", {
 		end
 		self._dialog_until = nil
 
-		-- Alternate between idle and walk every 3-6 seconds.
+		-- Follow behavior: walk toward the followed player when they get away.
+	if self.following and self.following ~= "" then
+		local follower = core.get_player_by_name(self.following)
+		if follower then
+			local fvel = obj:get_velocity() or {x = 0, y = 0, z = 0}
+			local to_player = vector.distance(obj:get_pos(), follower:get_pos())
+			if to_player > 4 then
+				local delta = vector.subtract(follower:get_pos(), obj:get_pos())
+				local dir = vector.normalize({x = delta.x, y = 0, z = delta.z})
+				obj:set_yaw(math.atan2(dir.x, dir.z))
+				obj:set_velocity({
+					x = dir.x * WALK_SPEED,
+					y = fvel.y,
+					z = dir.z * WALK_SPEED,
+				})
+				set_anim(self, "walk")
+			elseif to_player <= 3 then
+				obj:set_velocity({x = 0, y = fvel.y, z = 0})
+				set_anim(self, "idle")
+			end
+			return
+		end
+	end
+
+	-- Alternate between idle and walk every 3-6 seconds.
 		self.timer = (self.timer or 0) + dtime
 		if self.timer >= (self.state_time or STATE_MAX) then
 			self.timer = 0
@@ -216,13 +251,80 @@ function craftler_npc_show_dialog(player_name, self, status_text)
 	pending_dialogs[player_name] = {entity = self}
 end
 
+-- Applies any action tags ([REP +/-N], [SHARE_LORE], [RECRUIT]) emitted by the
+-- LLM. Strips tags from the reply and returns the cleaned text.
+local function apply_action_tags(reply, player_name, self)
+	if not reply then return reply end
+
+	-- [REP +5] / [REP -5]
+	for delta in reply:gmatch("%[REP%s+([%+%-]%d+)%]") do
+		reply = reply:gsub("%[REP%s+[%+%-]%d+]", "")
+		if craftler_factions and self.persona.faction_id then
+			local new_rep = craftler_factions.add_rep(
+				player_name, self.persona.faction_id, tonumber(delta))
+			core.chat_send_player(player_name, ("%s's standing with your faction: %+d (%d — %s)")
+				:format(self.persona.name, tonumber(delta), new_rep or 0,
+					craftler_factions.get_stance(new_rep or 0)))
+		end
+	end
+
+	-- [SHARE_LORE]
+	if reply:find("%[SHARE_LORE%]") then
+		reply = reply:gsub("%[SHARE_LORE%]", "")
+		if craftler_lore and craftler_lore.get_prompt_summary then
+			core.chat_send_player(player_name, craftler_lore.get_prompt_summary())
+		end
+	end
+
+	-- [OFFER_QUEST] — offers a procedural faction hunt quest.
+	if reply:find("%[OFFER_QUEST%]") then
+		reply = reply:gsub("%[OFFER_QUEST%]", "")
+		if craftler_quests and craftler_quests.offer_random then
+			local p = self.persona
+			craftler_quests.offer_random(player_name,
+				p.faction_id or "neutral", p.faction_name or "Wastelanders")
+		end
+	end
+
+	-- [RECRUIT] — only succeeds when the player is Friendly/Allied to the NPC.
+	if reply:find("%[RECRUIT%]") then
+		reply = reply:gsub("%[RECRUIT%]", "")
+		local stance = nil
+		if craftler_factions and self.persona.faction_id then
+			local rep = craftler_factions.get_rep(
+				player_name, self.persona.faction_id)
+			stance = craftler_factions.get_stance(rep)
+		end
+		if stance == "Friendly" or stance == "Allied" then
+			self.following = player_name
+			core.chat_send_player(player_name, ("%s will follow you from now on!")
+				:format(self.persona.name))
+		end
+	end
+
+	reply = (reply:gsub("%s+$", ""))
+	return reply
+end
+
+-- Builds the extra context (player reputation per faction) for prompts.
+local function build_extra_ctx(player_name)
+	if not craftler_factions or not craftler_lore then return nil end
+	local reps = {}
+	for _, fac in ipairs(craftler_lore.get_world().factions) do
+		reps[fac.id] = craftler_factions.get_rep(player_name, fac.id)
+	end
+	return {player_name = player_name, reps = reps}
+end
+
 local function send_to_llm(player_name, self, user_text)
 	local p = self.persona
 	craftler_npc_append_history(self, "user", user_text)
 	craftler_npc_show_dialog(player_name, self, p.name .. " is thinking...")
 
 	-- Build message list from persona + recent history.
-	local messages = {{role = "system", content = Generator.build_system_prompt(p)}}
+	local extra_ctx = build_extra_ctx(player_name)
+	local messages = {{role = "system",
+		content = Generator.build_system_prompt(p, extra_ctx)}}
 	for _, msg in ipairs(self.history) do
 		table.insert(messages, msg)
 	end
@@ -232,6 +334,7 @@ local function send_to_llm(player_name, self, user_text)
 		local pending = pending_dialogs[player_name]
 		if not pending or pending.entity ~= self then return end
 		if reply then
+			reply = apply_action_tags(reply, player_name, self)
 			craftler_npc_append_history(self, "assistant", reply)
 			core.show_formspec(player_name, "craftler_npc:chat",
 				dialog_formspec(self, ""))
