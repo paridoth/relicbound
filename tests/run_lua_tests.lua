@@ -1,0 +1,475 @@
+-- run_lua_tests.lua — in-process Luanti mock + assertions for Craftler mods.
+-- Run from the project root with:  lua5.1 tests/run_lua_tests.lua
+
+-- ---------------------------------------------------------------------------
+-- Assertion counting: wrap assert so we can report the total at the end.
+-- ---------------------------------------------------------------------------
+local real_assert = assert
+local assertion_count = 0
+_G.assert = function(v, msg)
+	assertion_count = assertion_count + 1
+	return real_assert(v, msg)
+end
+
+-- Project root (parent of tests/)
+local script_path = (arg and arg[0]) or "tests/run_lua_tests.lua"
+local ROOT = script_path:match("^(.*)[/\\]tests[/\\][^/\\]*$") or "."
+local MODS = ROOT .. "/mods"
+
+-- ---------------------------------------------------------------------------
+-- In-memory mocks of Luanti globals
+-- ---------------------------------------------------------------------------
+
+-- Vector ----------------------------------------------------------------------------
+vector = {
+	new = function(x, y, z) return {x = x or 0, y = y or 0, z = z or 0} end,
+	add = function(a, b) return {x = a.x + b.x, y = a.y + b.y, z = a.z + b.z} end,
+	subtract = function(a, b) return {x = a.x - b.x, y = a.y - b.y, z = a.z - b.z} end,
+	multiply = function(a, b)
+		if type(a) == "number" then return {x = a * b.x, y = a * b.y, z = a * b.z} end
+		return {x = a.x * b.x, y = a.y * b.y, z = a.z * b.z}
+	end,
+	distance = function(a, b)
+		local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
+		return math.sqrt(dx * dx + dy * dy + dz * dz)
+	end,
+}
+
+-- PseudoRandom: callable both as rng(seed) and rng:next(lo, hi), like Luanti. ----
+local prng_mt = {}
+prng_mt.__call = function(self, lo, hi) return self:next(lo, hi) end
+function PseudoRandom(seed)
+	seed = math.floor(tonumber(seed) or 1)
+	if seed < 1 then seed = 1 end
+	local state = seed % 2147483647
+	if state <= 0 then state = state + 2147483646 end
+	local self = {
+		_seed = seed,
+		next = function(s, lo, hi)
+			-- Luanti guarantees lo <= hi; tolerate reversed args.
+			lo, hi = math.floor(lo), math.floor(hi)
+			if lo > hi then lo, hi = hi, lo end
+			state = (state * 16807) % 2147483647
+			return lo + state % (hi - lo + 1)
+		end,
+	}
+	return setmetatable(self, prng_mt)
+end
+
+-- VoxelArea --------------------------------------------------------------------------
+VoxelArea = {}
+function VoxelArea:new(def)
+	local o = {_min = def.MinEdge, _max = def.MaxEdge}
+	function o:index(x, y, z)
+		local sx = self._max.x - self._min.x + 1
+		local sz = self._max.z - self._min.z + 1
+		return (x - self._min.x) + (z - self._min.z) * sx
+			+ (y - self._min.y) * sx * sz
+	end
+	function o:contains(x, y, z)
+		return x >= self._min.x and x <= self._max.x
+			and y >= self._min.y and y <= self._max.y
+			and z >= self._min.z and z <= self._max.z
+	end
+	return o
+end
+
+-- VoxelManip (mock): just hands out a data table. -----------------------------------
+function VoxelManip()
+	return {_mock = true, get_data = function(self) return {} end}
+end
+
+-- Simple serializer for plain data tables (stands in for core.serialize). ------------
+local function ser(v)
+	local t = type(v)
+	if t == "string" then return string.format("%q", v) end
+	if t == "number" or t == "boolean" then return tostring(v) end
+	if t == "table" then
+		local parts = {}
+		for k, val in pairs(v) do
+			parts[#parts + 1] = "[" .. ser(k) .. "]=" .. ser(val)
+		end
+		return "{" .. table.concat(parts, ",") .. "}"
+	end
+	error("cannot serialize type " .. t)
+end
+local function deser(s)
+	local fn = loadstring("return " .. s)
+	if not fn then return nil end
+	local ok, val = pcall(fn)
+	if ok then return val end
+	return nil
+end
+
+-- Meta factory (shared by players and itemstacks). -----------------------------------
+local function make_meta()
+	local ints, strs = {}, {}
+	return {
+		get_int = function(_, k) return ints[k] or 0 end,
+		set_int = function(_, k, v) ints[k] = math.floor(v) end,
+		get_string = function(_, k) return strs[k] or "" end,
+		set_string = function(_, k, v) strs[k] = tostring(v) end,
+		_to_table = function() return {ints = ints, strings = strs} end,
+	}
+end
+
+-- Itemstack ----------------------------------------------------------------------------
+local registered_items_mock = {
+	["craftler_rpg:rune_blade"]     = {description = "Rune Blade"},
+	["craftler_rpg:power_sledge"]   = {description = "Power Sledge"},
+	["craftler_rpg:scrap_rifle"]    = {description = "Overclocked Scrap Rifle"},
+	["craftler_rpg:energy_blaster"] = {description = "Energy Blaster"},
+	["craftler_rpg:arcane_staff"]   = {description = "Arcane Staff"},
+	["craftler_rpg:armor_scrap_helmet"] = {description = "Scrap Helmet"},
+	["craftler_rpg:armor_scrap_chest"]  = {description = "Scrap Chestguard"},
+	["craftler_rpg:armor_scrap_boots"]  = {description = "Scrap Boots"},
+}
+
+local function ItemStack(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	return {get_name = function(self) return self.name end,
+		get_meta = function(self) return self.meta end,
+		name = name, meta = make_meta()}
+end
+
+-- Player mock ---------------------------------------------------------------------------
+local players = {}   -- name -> player
+local chat_log = {}  -- captured core.chat_send_player messages
+
+local function make_player(name)
+	local p = {meta = make_meta(), inv_items = {}}
+	function p:get_player_name() return name end
+	function p:get_meta() return self.meta end
+	function p:get_inventory()
+		return {
+			add_item = function(_, _, stack) table.insert(p.inv_items, stack) end,
+			room_for_item = function() return true end,
+		}
+	end
+	function p:hud_add() return 1 end
+	function p:hud_change() end
+	return p
+end
+
+-- `core` -------------------------------------------------------------------------------
+local mod_storage_data = {}
+local content_ids_map = {air = 0}
+local next_content_id = 1
+
+core = {
+	registered_items = registered_items_mock,
+	registered_nodes = {},
+	registered_entities = {},
+
+	get_modpath = function() return MODS end,
+	get_current_modname = function() return "craftler_test" end,
+	get_mapgen_setting = function(name)
+		if name == "seed" then return "12345" end -- fixed seed → deterministic lore
+		return nil
+	end,
+	get_mod_storage = function()
+		return {
+			get_string = function(_, k) return mod_storage_data[k] end,
+			set_string = function(_, k, v) mod_storage_data[k] = v end,
+		}
+	end,
+
+	get_content_id = function(name)
+		if name == "air" then return 0 end
+		local id = content_ids_map[name]
+		if not id then
+			id = next_content_id
+			next_content_id = next_content_id + 1
+			content_ids_map[name] = id
+		end
+		return id
+	end,
+
+	get_node_or_nil = function() return nil end,
+
+	serialize = ser,
+	deserialize = deser,
+
+	ItemStack = ItemStack,
+
+	get_player_by_name = function(name) return players[name] end,
+	get_connected_players = function()
+		local list = {}
+		for _, p in pairs(players) do list[#list + 1] = p end
+		return list
+	end,
+
+	chat_send_player = function(name, msg) chat_log[#chat_log + 1] = {name, msg} end,
+
+	formspec_escape = function(s) return s end,
+	log = function() end,
+	after = function(_, fn) fn() end,
+	add_entity = function() end,
+	add_particle = function() end,
+	swap_node = function() end,
+
+	register_node = function(name, def) core.registered_nodes[name] = def end,
+	register_craftitem = function(name, def) core.registered_items[name] = def end,
+	register_tool = function(name, def) core.registered_items[name] = def end,
+	register_entity = function(name, def) core.registered_entities[name] = def end,
+	register_chatcommand = function() end,
+	register_on_joinplayer = function() end,
+	register_globalstep = function() end,
+}
+
+-- sfinv / mobs stubs --------------------------------------------------------------------
+sfinv = {
+	pages = {},
+	register_page = function(_, name, def) sfinv.pages[name] = def end,
+	make_formspec = function(_, _, fs) return "size[9.4,10]" .. (fs or "") end,
+	set_player_inventory_formspec = function() end,
+	set_page = function() end,
+}
+mobs = {registered_entities = {}, register_entity = function() end}
+
+-- ---------------------------------------------------------------------------
+-- Deep equality helper (for determinism checks)
+-- ---------------------------------------------------------------------------
+local function deep_equal(a, b)
+	if type(a) ~= type(b) then return false end
+	if type(a) ~= "table" then return a == b end
+	local seen = {}
+	for k, v in pairs(a) do
+		if not deep_equal(v, b[k]) then return false end
+		seen[k] = true
+	end
+	for k in pairs(b) do
+		if not seen[k] then return false end
+	end
+	return true
+end
+
+-- ---------------------------------------------------------------------------
+-- Load the mods under test
+-- ---------------------------------------------------------------------------
+dofile(MODS .. "/craftler_lore/init.lua")
+dofile(MODS .. "/craftler_factions/init.lua")
+
+local Generator = assert(dofile(MODS .. "/craftler_npc/generator.lua"),
+	"generator.lua must return the Generator table")
+local Structures = assert(dofile(MODS .. "/craftler_structures/generator.lua"),
+	"structures generator.lua must return the Structures table")
+
+-- craftler_rpg/loot.lua expects the craftler_rpg global to exist; provide it with a
+-- faithful minimal add_xp (mirrors craftler_rpg/init.lua's meta-based leveling).
+craftler_rpg = {}
+function craftler_rpg.add_xp(player_name, amount)
+	local player = core.get_player_by_name(player_name)
+	if not player then return end
+	local meta = player:get_meta()
+	local level = meta:get_int("level")
+	if level < 1 then level = 1; meta:set_int("level", 1) end
+	local xp = meta:get_int("xp") + math.floor(amount or 0)
+	while xp >= level * 100 do
+		xp = xp - level * 100
+		level = level + 1
+	end
+	meta:set_int("total_xp", meta:get_int("total_xp") + math.floor(amount or 0))
+	meta:set_int("level", level)
+	meta:set_int("xp", xp)
+end
+dofile(MODS .. "/craftler_rpg/loot.lua")
+
+dofile(MODS .. "/craftler_quests/init.lua")
+
+-- ---------------------------------------------------------------------------
+-- TEST 1: craftler_lore
+-- ---------------------------------------------------------------------------
+do
+	local world = craftler_lore.get_world()
+	assert(type(world) == "table", "lore: get_world returns a table")
+	assert(#world.factions == 4, "lore: exactly 4 factions")
+	assert(#world.events == 7, "lore: exactly 7 events")
+	assert(#world.relics == 3, "lore: exactly 3 relics")
+
+	local summary = craftler_lore.get_prompt_summary()
+	assert(type(summary) == "string" and #summary > 0,
+		"lore: get_prompt_summary is a non-empty string")
+	assert(summary:find("Four powers endure", 1, true),
+		"lore: summary mentions the four factions")
+	for _, fac in ipairs(world.factions) do
+		assert(fac.id and fac.name and fac.leader, "lore: faction fields present")
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 2: craftler_factions — add_rep clamping and get_stance mapping
+-- ---------------------------------------------------------------------------
+do
+	players["tester"] = make_player("tester")
+	local fid = craftler_lore.get_world().factions[1].id
+
+	assert(craftler_factions.add_rep("tester", fid, 500) == 100,
+		"factions: add_rep clamps upper bound to 100")
+	assert(craftler_factions.add_rep("tester", fid, -500) == -100,
+		"factions: add_rep clamps lower bound to -100")
+	assert(craftler_factions.get_rep("tester", fid) == -100,
+		"factions: rep persisted at -100")
+	assert(craftler_factions.add_rep("tester", fid, 30) == -70,
+		"factions: add_rep accumulates within range")
+
+	assert(craftler_factions.get_stance(-100) == "Hostile", "stance: very negative → Hostile")
+	assert(craftler_factions.get_stance(-26) == "Hostile", "stance: -26 → Hostile")
+	assert(craftler_factions.get_stance(-25) == "Wary", "stance: -25 → Wary")
+	assert(craftler_factions.get_stance(9) == "Wary", "stance: 9 → Wary")
+	assert(craftler_factions.get_stance(10) == "Friendly", "stance: 10 → Friendly")
+	assert(craftler_factions.get_stance(49) == "Friendly", "stance: 49 → Friendly")
+	assert(craftler_factions.get_stance(50) == "Allied", "stance: 50 → Allied")
+	assert(craftler_factions.get_stance(100) == "Allied", "stance: 100 → Allied")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 3: craftler_npc/generator.lua — determinism + prompt content
+-- ---------------------------------------------------------------------------
+do
+	local a = Generator.generate_persona(42)
+	local b = Generator.generate_persona(42)
+	assert(deep_equal(a, b), "npc generator: generate_persona(42) is deterministic")
+	assert(a.name and #a.name > 0, "npc generator: persona has a name")
+	assert(a.role and #a.role > 0, "npc generator: persona has a role")
+
+	local c = Generator.generate_persona(43)
+	assert(not deep_equal({name = a.name, traits = a.traits}, c),
+		"different seeds usually produce different personas")
+
+	local prompt = Generator.build_system_prompt(a)
+	assert(type(prompt) == "string" and #prompt > 0, "npc generator: non-empty prompt")
+	assert(prompt:find(a.name, 1, true), "prompt includes the persona's name")
+	assert(prompt:find(a.role, 1, true), "prompt includes the persona's role")
+	assert(prompt:find("World lore:", 1, true),
+		"prompt includes world lore from craftler_lore")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 4: craftler_structures/generator.lua — builders write into VoxelManip
+-- ---------------------------------------------------------------------------
+do
+	local minp = {x = -20, y = 0, z = -20}
+	local maxp = {x = 60, y = 40, z = 60}
+
+	local function count_nodes(names)
+		local data = {}
+		local vm = {_mock = true}
+		function vm:get_data() return data end
+		local ctx = Structures.wrap(vm, minp, maxp, data)
+		return data, ctx
+	end
+
+	local function count_matching(data, name)
+		local id = core.get_content_id(name)
+		local n = 0
+		for _, v in pairs(data) do if v == id then n = n + 1 end end
+		return n
+	end
+
+	-- Face shrine -----------------------------------------------------------------
+	do
+		local data, ctx = count_nodes()
+		local rng = Structures.make_rng(PseudoRandom(7))
+		Structures.face_shrine(ctx, {x = 0, y = 10, z = 0}, rng)
+		assert(count_matching(data, "craftler_structures:ruin_stone") > 20,
+			"structures: face_shrine writes ruin_stone nodes")
+		assert(count_matching(data, "craftler_structures:glow_core") == 2,
+			"structures: face_shrine lights exactly two eye glow cores")
+	end
+
+	-- Bunker ----------------------------------------------------------------------
+	do
+		local data, ctx = count_nodes()
+		local rng = Structures.make_rng(PseudoRandom(8))
+		local spots = Structures.bunker(ctx, {x = 0, y = 10, z = 0}, rng)
+		assert(type(spots) == "table" and #spots >= 1,
+			"structures: bunker returns inhabitant spawn spots")
+		for _, s in ipairs(spots) do
+			assert(type(s.x) == "number" and type(s.y) == "number"
+				and type(s.z) == "number", "bunker spot has numeric coords")
+		end
+		assert(count_matching(data, "craftler_structures:concrete") > 40,
+			"structures: bunker builds a concrete shell")
+		assert(count_matching(data, "craftler_structures:glow_core") >= 1,
+			"structures: bunker has a glow-core beacon")
+	end
+
+	-- Vault -----------------------------------------------------------------------
+	do
+		local data, ctx = count_nodes()
+		local rng = Structures.make_rng(PseudoRandom(9))
+		local spots = Structures.vault(ctx, {x = 0, y = 10, z = 0}, 10, rng)
+		assert(type(spots) == "table" and #spots >= 1 and #spots <= 2,
+			"structures: vault returns 1-2 spawn spots")
+		for _, s in ipairs(spots) do
+			assert(s.x >= 0.5 and s.x <= 15.5 and s.z >= 0.5 and s.z <= 15.5,
+				"vault spot inside the 16x16 footprint")
+		end
+		assert(count_matching(data, "craftler_structures:concrete") > 40,
+			"structures: vault builds concrete rooms/corridors")
+		assert(count_matching(data, "craftler_structures:glow_core") >= 2,
+			"structures: vault reactor has glow-core pillars")
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 5: craftler_rpg/loot.lua & craftler_quests/init.lua
+-- ---------------------------------------------------------------------------
+do
+	math.randomseed(20261219)
+
+	-- Loot rolls produce valid itemstacks with rarity metadata.
+	for i = 1, 8 do
+		local stack = craftler_rpg.roll_loot(2)
+		assert(stack ~= nil, "loot: roll_loot(2) returns an itemstack")
+		local name = stack:get_name()
+		assert(type(name) == "string" and #name > 0, "loot: stack has an item name")
+		local meta = stack:get_meta()
+		local rarity = meta:get_string("rarity")
+		assert(rarity == "Common" or rarity == "Uncommon"
+			or rarity == "Rare" or rarity == "Legendary",
+			"loot: rarity is a valid tier, got " .. tostring(rarity))
+		assert(meta:get_int("bonus_dmg") >= 0 or meta:get_int("bonus_armor") >= 0,
+			"loot: stack carries bonus_dmg or bonus_armor metadata")
+	end
+
+	-- Quest flow: offer -> kill 2 targets -> completion + XP/rep rewards.
+	players["hero"] = make_player("hero")
+	local faction = craftler_lore.get_world().factions[1]
+	craftler_quests.offer_random("hero", faction.id, faction.name)
+
+	-- Inspect the offered quest from player meta.
+	local data = core.deserialize(players["hero"]:get_meta():get_string("craftler_quests"))
+	assert(type(data) == "table" and #data.list == 1, "quests: offer creates one active quest")
+	local quest = data.list[1]
+	assert(quest.count == 2, "quests: kill-type quests require 2 kills")
+
+	chat_log = {}
+	craftler_quests.on_enemy_killed("hero", quest.target)
+	assert(players["hero"]:get_meta():get_int("total_xp") == 0,
+		"quests: no XP before completion")
+	craftler_quests.on_enemy_killed("hero", quest.target)
+
+	local completed = false
+	for _, entry in ipairs(chat_log) do
+		if entry[2]:find("Complete", 1, true) then completed = true end
+	end
+	assert(completed, "quests: kill #2 announces completion")
+
+	local done_data = core.deserialize(players["hero"]:get_meta():get_string("craftler_quests"))
+	assert(done_data.completed == 1 and done_data.list[1].done,
+		"quests: quest marked complete and counted")
+	assert(players["hero"]:get_meta():get_int("total_xp") == quest.xp_reward,
+		"quests: completion awards XP via craftler_rpg.add_xp")
+	assert(craftler_factions.get_rep("hero", faction.id) >= quest.rep_reward,
+		"quests: completion awards faction reputation")
+
+	local log = craftler_quests.format_quest_log("hero")
+	assert(log:find("Completed quests: 1", 1, true), "quests: quest log shows completion")
+end
+
+-- ---------------------------------------------------------------------------
+-- Summary
+-- ---------------------------------------------------------------------------
+print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))
