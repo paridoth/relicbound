@@ -1,0 +1,10 @@
+# Luanti / Minetest runtime artifacts
+*.luacheckrc.cache
+.worlds/
+*.tmp
+
+# Editor / OS cruft
+.DS_Store
+*.swp
+*~
+*.bak
