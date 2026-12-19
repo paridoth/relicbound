@@ -36,20 +36,39 @@ local DIALOG_LOOK_TIMEOUT = 15
 -- Dialog plumbing (forward-declared so NPC on_step can inspect it) ------------
 local pending_dialogs = {} -- player name -> {entity = ref}
 
-local function cube_textures(hex)
-	local tex = "craftler_stone.png^[colorize:" .. (hex or "#ffffff") .. ":140"
-	return {tex, tex, tex, tex, tex, tex}
+-- character.b3d faces +z at yaw=0 (same convention as the player model).
+local NPC_TEXTURES_BASE = "character.png"
+
+local function npc_textures(hex)
+	return {NPC_TEXTURES_BASE .. "^[colorize:" .. (hex or "#ffffff") .. ":80"}
+end
+
+-- Only touch the animation when the state actually changes.
+local ANIMS = {
+	idle = {range = {x = 0, y = 79}, speed = 30},
+	chatting = {range = {x = 0, y = 79}, speed = 30},
+	walk = {range = {x = 168, y = 187}, speed = 30},
+}
+
+local function set_anim(self, state)
+	if self._anim_state == state then return end
+	self._anim_state = state
+	local anim = ANIMS[state] or ANIMS.idle
+	if self.object and self.object.set_animation then
+		self.object:set_animation(anim.range, anim.speed, 0, true)
+	end
 end
 
 core.register_entity("craftler_npc:villager", {
 	initial_properties = {
-		visual = "cube",
-		visual_size = {x = 0.7, y = 1.5, z = 0.7},
-		textures = cube_textures("#ffffff"),
+		visual = "mesh",
+		mesh = "character.b3d",
+		visual_size = {x = 1, y = 1, z = 1},
+		textures = npc_textures("#ffffff"),
 		hp_max = 20,
 		physical = true,
 		stepheight = 1.1,
-		collisionbox = {-0.3, -0.7, -0.3, 0.3, 0.7, 0.3},
+		collisionbox = {-0.3, 0.0, -0.3, 0.3, 1.7, 0.3},
 		pointable = true,
 	},
 
@@ -68,10 +87,12 @@ core.register_entity("craftler_npc:villager", {
 		end
 		local p = self.persona
 		self.object:set_properties({
-			textures = cube_textures(p.color),
+			textures = npc_textures(p.color),
 			nametag = ("%s (%s)"):format(p.name, p.role),
 			stepheight = 1.1,
 		})
+		self._anim_state = nil
+		set_anim(self, "idle")
 		-- Fall under gravity and settle on the ground.
 		self.object:set_acceleration({x = 0, y = -9.81, z = 0})
 	end,
@@ -88,6 +109,7 @@ core.register_entity("craftler_npc:villager", {
 		-- While chatting with a player, stand still and face them.
 		if self._dialog_until and os.time() < self._dialog_until then
 			self.state = "idle"
+			set_anim(self, "chatting")
 			self.timer = 0
 			local pending = pending_dialogs
 			for name in pairs(pending) do
@@ -95,7 +117,8 @@ core.register_entity("craftler_npc:villager", {
 					local player = core.get_player_by_name(name)
 					if player then
 						local to_player = vector.subtract(player:get_pos(), obj:get_pos())
-						obj:set_yaw(math.atan2(-to_player.x, -to_player.z))
+						-- character.b3d faces +z at yaw=0, so flip by pi.
+						obj:set_yaw(math.atan2(-to_player.x, -to_player.z) + math.pi)
 					end
 					break
 				end
@@ -118,7 +141,8 @@ core.register_entity("craftler_npc:villager", {
 			else
 				self.state = "walk"
 				local yaw = math.random() * 2 * math.pi
-				self.move_dir = {x = -math.sin(yaw), z = -math.cos(yaw)}
+				-- +z-facing model: forward at yaw is {sin(yaw), cos(yaw)}.
+				self.move_dir = {x = math.sin(yaw), z = math.cos(yaw)}
 				obj:set_yaw(yaw)
 			end
 		end
@@ -126,6 +150,7 @@ core.register_entity("craftler_npc:villager", {
 		-- Apply horizontal velocity when walking, preserve vertical (gravity).
 		local vel = obj:get_velocity()
 		if not vel then return end
+		set_anim(self, (self.state == "walk" and self.move_dir) and "walk" or "idle")
 		if self.state == "walk" and self.move_dir then
 			obj:set_velocity({
 				x = self.move_dir.x * WALK_SPEED,
@@ -170,6 +195,7 @@ local function dialog_formspec(self, status_text)
 		"size[8.5,8.2]",
 		("label[0.3,0.1;%s — %s]"):format(esc(p.name), esc(p.role)),
 		("textarea[0.5,0.8;7.8,5.4;;Dialogue;%s]"):format(esc(format_dialog_log(self.history))),
+		"field_close_on_enter[msg;false]",
 		"field[0.5,6.6;6.2,1;msg;Say something:;]",
 		"button[6.6,6.3;1.5,1;send;Send]",
 	}
@@ -221,7 +247,9 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 	local name = player:get_player_name()
 	local pending = pending_dialogs[name]
 	if not pending then return end
-	if fields.send and fields.msg and fields.msg ~= "" then
+	local sent_by_button = fields.send
+	local sent_by_enter = fields.key_enter or (fields.key_enter_field == "msg")
+	if (sent_by_button or sent_by_enter) and fields.msg and fields.msg ~= "" then
 		send_to_llm(name, pending.entity, fields.msg)
 	end
 end)

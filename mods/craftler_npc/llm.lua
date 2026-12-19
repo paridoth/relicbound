@@ -6,13 +6,13 @@ local LLM = {}
 -- @param http_api result of core.request_http_api() (may be nil)
 -- @param config table with url, model, api_key, timeout, max_tokens
 function LLM.new(http_api, config)
-	local self = {
+	local inst = {
 		http_api = http_api,
 		config = config or {},
 		in_flight = {}, -- npc_id -> true while a request is pending
 	}
 
-	function self:chat(npc_id, messages, callback)
+	function inst:chat(npc_id, messages, callback)
 		if not self.http_api then
 			callback(nil, "HTTP API unavailable (check secure.http_mods)")
 			return
@@ -77,7 +77,7 @@ function LLM.new(http_api, config)
 		end)
 	end
 
-	return self
+	return inst
 end
 
 return LLM

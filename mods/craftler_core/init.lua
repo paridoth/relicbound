@@ -169,3 +169,111 @@ core.register_decoration({
 })
 
 core.log("action", "registered starter nodes, biomes, and tree decoration")
+
+-- Minecraft-style Night Vision ---------------------------------------------------
+
+-- Invisible light node that keeps the area around a night-vision player lit.
+core.register_node("craftler_core:nv_light", {
+	description = "Night Vision Light",
+	drawtype = "airlike",
+	paramtype = "light",
+	sunlight_propagates = true,
+	light_source = 14,
+	walkable = false,
+	pointable = false,
+	diggable = false,
+	buildable_to = true,
+	floodable = true,
+	drop = "",
+	groups = {not_in_creative_inventory = 1},
+})
+
+-- Per-player night vision state: {enabled = bool, last_light_pos = pos}.
+local nv_state = {}
+
+-- Remove a tracked nv_light node if it is still ours.
+local function nv_remove_light(player)
+	local st = nv_state[player:get_player_name()]
+	if not st or not st.last_light_pos then return end
+	local p = st.last_light_pos
+	if core.get_node(p).name == "craftler_core:nv_light" then
+		core.set_node(p, {name = "air"})
+	end
+	st.last_light_pos = nil
+end
+
+-- Place an nv_light at the player's rounded head position if that spot is air.
+local function nv_place_light(player)
+	if not player:is_player() then return end
+	local pos = vector.round(player:get_position())
+	pos.y = pos.y + 1
+	if core.get_node(pos).name == "air" then
+		core.set_node(pos, {name = "craftler_core:nv_light"})
+		nv_state[player:get_player_name()].last_light_pos = pos
+	end
+end
+
+-- Throttled globalstep: follow players who move while night vision is on.
+local nv_timer = 0.0
+
+core.register_globalstep(function(dtime)
+	nv_timer = nv_timer + dtime
+	if nv_timer < 0.25 then return end
+	nv_timer = 0
+	for _, player in ipairs(core.get_connected_players()) do
+		local st = nv_state[player:get_player_name()]
+		if st and st.enabled then
+			nv_remove_light(player)
+			nv_place_light(player)
+		end
+	end
+end)
+
+local function toggle_night_vision(name)
+	local player = core.get_player_by_name(name)
+	if not player then
+		return false, "Player not found"
+	end
+	local st = nv_state[name] or {}
+	st.enabled = not st.enabled
+	nv_state[name] = st
+	if st.enabled then
+		player:override_day_night_ratio(1)
+		nv_place_light(player)
+		return true, "Night vision enabled"
+	else
+		player:override_day_night_ratio(nil)
+		nv_remove_light(player)
+		nv_state[name] = nil
+		return true, "Night vision disabled"
+	end
+end
+
+core.register_chatcommand("nightvision", {
+	description = "Toggle Minecraft-style night vision",
+	params = "",
+	func = toggle_night_vision,
+})
+
+core.register_chatcommand("nv", {
+	description = "Alias for /nightvision",
+	params = "",
+	func = toggle_night_vision,
+})
+
+-- Clean up on leave.
+core.register_on_leaveplayer(function(player)
+	local name = player:get_player_name()
+	nv_remove_light(player)
+	nv_state[name] = nil
+end)
+
+-- Compatibility aliases: let mobs_animal and other Minetest-Game-compatible
+-- mods work on Craftler terrain by mapping default:* nodes onto ours.
+core.register_alias("default:stone", "craftler_core:stone")
+core.register_alias("default:dirt", "craftler_core:dirt")
+core.register_alias("default:dirt_with_grass", "craftler_core:grass")
+core.register_alias("default:sand", "craftler_core:sand")
+core.register_alias("default:water_source", "craftler_core:water_source")
+core.register_alias("default:tree", "craftler_core:tree")
+core.register_alias("default:leaves", "craftler_core:leaves")
