@@ -5,8 +5,27 @@ local modname = core.get_current_modname()
 local Structures = dofile(core.get_modpath(modname) .. "/generator.lua")
 local Cities = dofile(core.get_modpath(modname) .. "/cities.lua")
 
+local storage = core.get_mod_storage()
+
 core.log("action", "craftler_structures loaded from "
 	.. core.get_modpath(modname))
+
+-- Landmark tracking ----------------------------------------------------------
+
+local MAX_LANDMARKS = 100
+
+-- Append {kind, x, y, z} to the persisted landmark list (oldest entries
+-- fall off beyond MAX_LANDMARKS). `pos` may be nil, then base is used.
+local function record_landmark(kind, pos)
+	if not pos then return end
+	local list = core.deserialize(storage:get_string("landmarks")) or {}
+	if type(list) ~= "table" then list = {} end
+	table.insert(list, {kind = kind, x = pos.x, y = pos.y, z = pos.z})
+	while #list > MAX_LANDMARKS do
+		table.remove(list, 1)
+	end
+	storage:set_string("landmarks", core.serialize(list))
+end
 
 -- Nodes ----------------------------------------------------------------------
 
@@ -131,6 +150,40 @@ core.register_node("craftler_structures:crate", {
 	description = "Supply Crate",
 	tiles = {"craftler_crate.png"},
 	groups = {choppy = 2, flammable = 2, oddly_breakable_by_hand = 2},
+	-- Right-click to salvage contents instead of breaking it.
+	on_rightclick = function(pos, node, clicker)
+		local inv = clicker:get_inventory()
+		if not inv then return end
+
+		-- Scrap + building blocks out of the crate.
+		local block_names = {
+			"craftler_structures:stone_brick",
+			"craftler_structures:concrete",
+			"craftler_core:wood",
+		}
+		local scrap_count = math.random(3, 6)
+		local block_count = math.random(4, 8)
+		local leftover = inv:add_item("main",
+			{name = "craftler_core:scrap", count = scrap_count})
+		leftover = inv:add_item("main", {
+			name = block_names[math.random(#block_names)],
+			count = block_count,
+		}) or leftover
+
+		-- Salvaging is worth +25 XP if the RPG mod is loaded.
+		if craftler_rpg and craftler_rpg.add_xp then
+			craftler_rpg.add_xp(clicker:get_player_name(), 25)
+		end
+
+		core.chat_send_player(clicker:get_player_name(),
+			("Salvaged %d scrap and %d blocks from the crate!")
+			:format(scrap_count, block_count))
+		if leftover then
+			-- Overflow goes back on the ground at the crate position.
+			core.add_item(pos, leftover)
+		end
+		core.set_node(pos, {name = "air"})
+	end,
 })
 
 core.register_node("craftler_structures:rune_pillar", {
@@ -166,6 +219,7 @@ core.register_on_generated(function(minp, maxp, blockseed)
 			local px = math.min(math.max(cx, minp.x + 22), maxp.x - 22)
 			local pz = math.min(math.max(cz, minp.z + 22), maxp.z - 22)
 			Cities.scrapheap_citadel(ctx, {x = px, y = sy, z = pz})
+			record_landmark("citadel", {x = px, y = sy, z = pz})
 			vm:set_data(data)
 			vm:calc_lighting()
 			vm:write_to_map()
@@ -184,10 +238,12 @@ core.register_on_generated(function(minp, maxp, blockseed)
 
 		if rng(1, 2) == 1 then
 			Structures.face_shrine(ctx, pos, rng)
+			record_landmark("shrine", pos)
 			core.log("action", ("craftler_structures: face shrine at %s")
 				:format(core.pos_to_string(pos)))
 		else
 			Structures.spawn_inhabitants(Structures.bunker(ctx, pos, rng))
+			record_landmark("bunker", pos)
 			core.log("action", ("craftler_structures: bunker at %s")
 				:format(core.pos_to_string(pos)))
 		end
@@ -206,6 +262,7 @@ core.register_on_generated(function(minp, maxp, blockseed)
 			local base = {x = minp.x + 1, y = fy, z = minp.z + 1}
 			local spots = Structures.vault(ctx, base, fy, rng)
 			Structures.spawn_inhabitants(spots)
+			record_landmark("vault", base)
 			vm:set_data(data)
 			vm:calc_lighting()
 			vm:write_to_map()
@@ -317,7 +374,10 @@ core.register_chatcommand("spawn_area", {
 		local ctx = Structures.wrap(vm, vminp, vmaxp, vm:get_data())
 
 		local sy = Structures.surface_y(ctx, tx, tz) or math.floor(p.y)
-		area.build(ctx, {x = tx, y = sy, z = tz})
+		local base = {x = tx, y = sy, z = tz}
+		local meeting = area.build(ctx, base) or base
+		record_landmark(param == "observatory" and "observatory"
+			or param == "barrow" and "barrow" or "citadel", meeting)
 		vm:set_data(ctx.data)
 		vm:write_to_map(true)
 
@@ -327,6 +387,52 @@ core.register_chatcommand("spawn_area", {
 		return true, ("%s raised at (%d, %d) — mind the \13\10%s!")
 			:format(area.label, tx, sy, area.note)
 	end,
+})
+
+-- Explorer Wayfinder ---------------------------------------------------------
+
+-- Compass direction from a delta in x/z (Minetest: -z is north).
+local function compass_dir(dx, dz)
+	local ang = math.atan2(dx, -dz) -- 0 = north, grows toward east (+x)
+	if ang < 0 then ang = ang + 2 * math.pi end
+	local sectors = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"}
+	return sectors[math.floor((ang + math.pi / 8) / (math.pi / 4)) % 8 + 1]
+end
+
+local function use_wayfinder(itemstack, user)
+	if not user or not user:get_pos() then return itemstack end
+	local list = core.deserialize(storage:get_string("landmarks")) or {}
+
+	local best, best_dist
+	for _, lm in ipairs(list) do
+		local pos = {x = lm.x, y = lm.y, z = lm.z}
+		local d = vector.distance(user:get_pos(), pos)
+		if not best_dist or d < best_dist then
+			best, best_dist = lm, d
+		end
+	end
+
+	if not best then
+		core.chat_send_player(user:get_player_name(),
+			"The wayfinder crackles: no landmarks charted yet. Walk into "
+			.. "new chunks or use /spawn_area to raise one!")
+		return itemstack
+	end
+
+	local p = user:get_pos()
+	core.chat_send_player(user:get_player_name(),
+		("Wayfinder locks on: %s at (%d, %d, %d) — head %s, about %d blocks away.")
+		:format(best.kind, best.x, best.y, best.z,
+			compass_dir(best.x - p.x, best.z - p.z),
+			math.floor(best_dist + 0.5)))
+	return itemstack
+end
+
+core.register_craftitem("craftler_structures:wayfinder", {
+	description = "Explorer Wayfinder",
+	inventory_image = "craftler_glow_core.png",
+	on_use = use_wayfinder,
+	on_secondary_use = use_wayfinder,
 })
 
 -- Feature showcase plaza ------------------------------------------------------

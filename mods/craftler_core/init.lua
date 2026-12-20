@@ -60,12 +60,18 @@ core.register_craftitem("craftler_core:scrap", {
 
 -- Tools ---------------------------------------------------------------------------
 
+-- Snappy mining: fast cracky times so base architecture digging stays fun
+-- instead of sloggy vanilla pacing.
 core.register_tool("craftler_core:pick_stone", {
 	description = "Stone Pickaxe",
 	inventory_image = "craftler_pick_stone.png",
 	tool_capabilities = {
+		full_punch_interval = 0.8,
 		punch_attack_uses = 60,
-		dig_implied = {cracky = 1, level = 1},
+		groupcaps = {
+			cracky = {times = {[1] = 0.9, [2] = 0.45, [3] = 0.2},
+				uses = 60, maxlevel = 3},
+		},
 		damage_groups = {fleshy = 3},
 	}
 })
@@ -74,8 +80,27 @@ core.register_tool("craftler_core:pick_scrap", {
 	description = "Scrap Pickaxe",
 	inventory_image = "craftler_pick_scrap.png",
 	tool_capabilities = {
+		full_punch_interval = 0.7,
 		punch_attack_uses = 120,
-		dig_implied = {cracky = 1, level = 2},
+		groupcaps = {
+			cracky = {times = {[1] = 0.9, [2] = 0.45, [3] = 0.2},
+				uses = 120, maxlevel = 3},
+		},
+		damage_groups = {fleshy = 4},
+	}
+})
+
+-- Fast-chopping scrap hatchet: trees and crates fall quick.
+core.register_tool("craftler_core:axe_scrap", {
+	description = "Scrap Hatchet",
+	inventory_image = "craftler_axe_scrap.png",
+	tool_capabilities = {
+		full_punch_interval = 0.8,
+		punch_attack_uses = 120,
+		groupcaps = {
+			choppy = {times = {[1] = 0.8, [2] = 0.4, [3] = 0.2},
+				uses = 120, maxlevel = 3},
+		},
 		damage_groups = {fleshy = 4},
 	}
 })
@@ -105,6 +130,15 @@ core.register_craft({
 	recipe = {
 		"craftler_core:scrap", "craftler_core:scrap", "craftler_core:scrap",
 		"", "craftler_core:tree", "",
+		"", "craftler_core:tree", "",
+	}
+})
+
+core.register_craft({
+	output = "craftler_core:axe_scrap",
+	recipe = {
+		"craftler_core:scrap", "craftler_core:scrap", "",
+		"craftler_core:scrap", "craftler_core:tree", "",
 		"", "craftler_core:tree", "",
 	}
 })
@@ -479,6 +513,28 @@ core.register_on_leaveplayer(function(player)
 	local name = player:get_player_name()
 	nv_remove_light(player)
 	nv_state[name] = nil
+end)
+
+-- Starter Explorer Kit: new players jump straight into exploration with
+-- tools, scrap, medicine, a wayfinder, and lanterns — no tree-punching first.
+core.register_on_newplayer(function(player)
+	local inv = player:get_inventory()
+	if not inv then return end
+
+	inv:add_item("main", {name = "craftler_core:pick_scrap", count = 1})
+	inv:add_item("main", {name = "craftler_core:axe_scrap", count = 1})
+	inv:add_item("main", {name = "craftler_core:sword_scrap", count = 1})
+	inv:add_item("main", {name = "craftler_core:scrap", count = 6})
+
+	-- Cross-mod kit items: only give what those mods actually registered.
+	local function give_if_registered(name, count)
+		if core.registered_items[name] then
+			inv:add_item("main", {name = name, count = count})
+		end
+	end
+	give_if_registered("craftler_rpg:stimpak", 2)
+	give_if_registered("craftler_structures:wayfinder", 1)
+	give_if_registered("craftler_structures:lantern", 8)
 end)
 
 -- Compatibility aliases: let mobs_animal and other Minetest-Game-compatible
