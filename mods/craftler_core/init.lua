@@ -547,3 +547,111 @@ core.register_alias("default:water_source", "craftler_core:water_source")
 core.register_alias("default:tree", "craftler_core:tree")
 core.register_alias("default:leaves", "craftler_core:leaves")
 core.register_alias("default:wood", "craftler_core:wood")
+
+-- In-Game Design Scribe & idea logger ---------------------------------------
+
+-- Append a timestamped design note to the worldpath (and best-effort mirror it
+-- to the project dir so the orchestrator can inspect it directly).
+local function log_design_note(player_name, pos, note)
+	if not note or note == "" then return end
+	local stamp = os.date("%Y-%m-%d %H:%M:%S")
+	local coords
+	if pos and pos.x then
+		coords = ("(%d, %d, %d)"):format(
+			math.floor(pos.x + 0.5), math.floor(pos.y + 0.5),
+			math.floor(pos.z + 0.5))
+	else
+		coords = "(?, ?, ?)"
+	end
+	local line = ("[%s] %s @ %s: %s\n"):format(stamp, player_name or "?",
+		coords, note)
+
+	-- Primary log: inside the world. Best-effort; never break gameplay.
+	pcall(function()
+		local f = assert(io.open(core.get_worldpath() .. "/design_notes.txt", "a"))
+		f:write(line)
+		f:close()
+	end)
+
+	-- Mirror: project checkout, for orchestrator inspection.
+	pcall(function()
+		local f = assert(io.open("/home/josh/projects/craftler/design_notes.txt", "a"))
+		f:write(line)
+		f:close()
+	end)
+end
+
+core.register_chatcommand("idea", {
+	description = "Log a design idea/note for the Craftler project.",
+	params = "<note>",
+	func = function(name, param)
+		if not param or param == "" then
+			return false, "Usage: /idea <note>"
+		end
+		local player = core.get_player_by_name(name)
+		log_design_note(name, player and player:get_pos(), param)
+		return true, "Idea logged. Thank you, scribe."
+	end,
+})
+
+-- Design Scribe NPC: right-click opens an idea form; submits go to the same
+-- logger as /idea.
+core.register_entity("craftler_core:scribe", {
+	initial_properties = {
+		visual = "mesh",
+		mesh = "character.b3d",
+		textures = {"character_early.png"},
+		nametag = "Design Scribe (Ideas & Notes)",
+		visual_size = {x = 1, y = 1, z = 1},
+		hp_max = 20,
+		physical = true,
+		stepheight = 1.1,
+		collisionbox = {-0.3, 0.0, -0.3, 0.3, 1.7, 0.3},
+		pointable = true,
+	},
+	on_activate = function(self)
+		self.object:set_acceleration({x = 0, y = -9.81, z = 0})
+	end,
+	on_rightclick = function(self, clicker)
+		if not clicker or not clicker:is_player() then return end
+		local name = clicker:get_player_name()
+		core.show_formspec(name, "craftler_core:scribe_idea",
+			"formspec_version[3]size[6,4.5]"
+			.."label[0.2,0.2,Design Scribe — log a design idea:]"
+			.."textarea[0.2,0.7;5.6,3.2;note;;]"
+			.."button[1.8,3.6;2.4,0.8;submit_idea;Submit Idea]")
+	end,
+})
+
+core.register_on_player_receive_fields(function(player, formname, fields)
+	if formname ~= "craftler_core:scribe_idea" then return end
+	local note = fields.submit_idea and fields.note or nil
+	-- (textarea value arrives under the field's own key; handle both.)
+	if not note or note == "" then note = fields.note end
+	if not note or note == "" then return true end
+	log_design_note(player:get_player_name(), player:get_pos(), note)
+	core.chat_send_player(player:get_player_name(),
+		"The scribe records your idea in the ledger.")
+	return true
+end)
+
+core.register_chatcommand("spawn_scribe", {
+	description = "Spawn the Design Scribe NPC in front of you.",
+	func = function(name)
+		local player = core.get_player_by_name(name)
+		if not player then return false, "Player not found." end
+		local pos = player:get_pos()
+		if not pos then return false, "Could not find your position." end
+		local yaw = player:get_look_horizontal() or 0
+		local fpos = {
+			x = pos.x + math.sin(yaw) * 2,
+			y = pos.y,
+			z = pos.z + math.cos(yaw) * 2,
+		}
+		if not core.add_entity then return false, "add_entity unavailable." end
+		local obj = core.add_entity(fpos, "craftler_core:scribe")
+		if not obj then return false, "Could not spawn a scribe here." end
+		obj:set_yaw(yaw + math.pi)
+		return true, "The Design Scribe appears and opens the ledger."
+	end,
+})
