@@ -161,8 +161,10 @@ core = {
 	registered_nodes = {},
 	registered_entities = {},
 
-	get_modpath = function() return MODS end,
-	get_current_modname = function() return "craftler_test" end,
+	-- Name-aware so mods that dofile siblings via get_modpath work: the
+	-- structures mod loads generator.lua/cities.lua from its own directory.
+	get_modpath = function(name) return MODS .. "/" .. tostring(name or "") end,
+	get_current_modname = function() return "craftler_structures" end,
 	get_mapgen_setting = function(name)
 		if name == "seed" then return "12345" end -- fixed seed → deterministic lore
 		return nil
@@ -254,6 +256,8 @@ local Generator = assert(dofile(MODS .. "/craftler_npc/generator.lua"),
 	"generator.lua must return the Generator table")
 local Structures = assert(dofile(MODS .. "/craftler_structures/generator.lua"),
 	"structures generator.lua must return the Structures table")
+local Cities = assert(dofile(MODS .. "/craftler_structures/cities.lua"),
+	"cities.lua must return the Cities table")
 
 -- craftler_rpg/loot.lua expects the craftler_rpg global to exist; provide it with a
 -- faithful minimal add_xp (mirrors craftler_rpg/init.lua's meta-based leveling).
@@ -467,6 +471,93 @@ do
 
 	local log = craftler_quests.format_quest_log("hero")
 	assert(log:find("Completed quests: 1", 1, true), "quests: quest log shows completion")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 6: craftler_npc persona visuals — valid skin name + sane scale
+-- ---------------------------------------------------------------------------
+do
+	for seed = 1, 12 do
+		local persona = Generator.generate_persona(seed * 7919)
+		assert(type(persona.skin) == "string"
+			and persona.skin:match("^npc_skin_[%w]+%.png$") ~= nil,
+			"npc generator: skin looks like npc_skin_*.png, got "
+			.. tostring(persona.skin))
+		assert(type(persona.scale) == "number"
+			and persona.scale >= 0.92 and persona.scale <= 1.08,
+			"npc generator: scale within [0.92, 1.08], got "
+			.. tostring(persona.scale))
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 7: craftler_structures/cities.lua builds cleanly into mock buffers
+-- ---------------------------------------------------------------------------
+do
+	local function make_ctx(minp, maxp)
+		local data = {}
+		local vm = {_mock = true}
+		function vm:get_data() return data end
+		return data, Structures.wrap(vm, minp, maxp, data)
+	end
+
+	local function count_matching(data, name)
+		local id = core.get_content_id(name)
+		local n = 0
+		for _, v in pairs(data) do if v == id then n = n + 1 end end
+		return n
+	end
+
+	-- Scrapheap Citadel: walled 35x35 city with towers and gatehouse.
+	do
+		local data, ctx = make_ctx({x = -40, y = 0, z = -40},
+			{x = 40, y = 40, z = 40})
+		local meeting = Cities.scrapheap_citadel(ctx, {x = 0, y = 10, z = 0})
+		assert(type(meeting) == "table" and type(meeting.x) == "number"
+			and type(meeting.y) == "number" and type(meeting.z) == "number",
+			"cities: citadel returns a numeric meeting point")
+		assert(count_matching(data, "craftler_structures:concrete") > 200,
+			"cities: citadel builds substantial concrete walls/towers")
+		assert(count_matching(data, "craftler_structures:rusted_metal") > 100,
+			"cities: citadel wall band uses rusted metal")
+		assert(count_matching(data, "craftler_structures:lantern") >= 4,
+			"cities: citadel watchtowers carry lantern beacons")
+		assert(count_matching(data, "craftler_structures:neon_sign") >= 1,
+			"cities: citadel gatehouse shows a neon banner")
+	end
+
+	-- Sunken Observatory: glass dome over a sunken brick basin.
+	do
+		local data, ctx = make_ctx({x = -20, y = 0, z = -20},
+			{x = 20, y = 40, z = 20})
+		local meeting = Cities.sunken_observatory(ctx, {x = 0, y = 10, z = 0})
+		assert(type(meeting) == "table" and type(meeting.x) == "number",
+			"cities: observatory returns a numeric meeting point")
+		assert(count_matching(data, "craftler_structures:vault_glass") > 300,
+			"cities: observatory builds a large vault-glass dome")
+		assert(count_matching(data, "craftler_structures:stone_brick") > 100,
+			"cities: observatory rotunda walls/floor are stone brick")
+		assert(count_matching(data, "craftler_structures:rune_pillar") >= 4,
+			"cities: observatory has a rune-pillar orrery spire")
+		assert(count_matching(data, "craftler_structures:glow_core") >= 1,
+			"cities: observatory spire is lit by a glow core")
+	end
+
+	-- Skyrim Ancient Barrow: ruin-stone portal hill over a crypt hall.
+	do
+		local data, ctx = make_ctx({x = -30, y = -30, z = -35},
+			{x = 30, y = 40, z = 40})
+		local meeting = Cities.sky_barrow(ctx, {x = 0, y = 10, z = 0})
+		assert(type(meeting) == "table" and type(meeting.x) == "number"
+			and type(meeting.z) == "number",
+			"cities: barrow returns a numeric meeting point")
+		assert(count_matching(data, "craftler_structures:ruin_stone") > 200,
+			"cities: barrow builds a ruin-stone portal hill")
+		assert(count_matching(data, "craftler_structures:stone_brick") >= 100,
+			"cities: barrow crypt hall has a brick floor/hall")
+		assert(count_matching(data, "craftler_structures:rune_pillar") == 4,
+			"cities: barrow entrance is flanked by twin rune pillars")
+	end
 end
 
 -- ---------------------------------------------------------------------------

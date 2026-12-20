@@ -437,120 +437,233 @@ core.register_craftitem("craftler_structures:wayfinder", {
 
 -- Feature showcase plaza ------------------------------------------------------
 
+-- Build the showcase plaza centered on `center_pos`. With include_cities,
+-- also raise the full Showcase World campus (Scrapheap Citadel, Sunken
+-- Observatory, Sky Barrow) plus tech/benches/loot and perimeter spawns.
+-- Returns ok, message.
+local function build_showcase(center_pos, include_cities)
+	if type(center_pos) ~= "table" then return false, "Bad center position." end
+	local tx = math.floor((center_pos.x or 0) + 0.5)
+	local tz = math.floor((center_pos.z or 0) + 0.5)
+	local py = math.floor(center_pos.y or 0)
+
+	-- Compact plaza needs only a 56x140x36 box; the campus stretches it out
+	-- to cover all three city footprints around (tx, sy, tz).
+	local vm = VoxelManip()
+	local p1, p2
+	if include_cities then
+		p1 = {x = tx - 52, y = py - 70, z = tz - 52}
+		p2 = {x = tx + 52, y = py + 69, z = tz + 46}
+	else
+		p1 = {x = tx - 28, y = py - 70, z = tz - 18}
+		p2 = {x = tx + 27, y = py + 69, z = tz + 17}
+	end
+	local vminp, vmaxp = vm:read_from_map(p1, p2)
+	if not vminp then return false, "No map around you to build on." end
+	local ctx = Structures.wrap(vm, vminp, vmaxp, vm:get_data())
+
+	local sy = Structures.surface_y(ctx, tx, tz) or py
+	local rng = Structures.make_rng(PseudoRandom(os.time()))
+
+	-- Level the 48x30 plaza floor: grass on top, dirt below, air above.
+	local fx0, fx1 = tx - 24, tx + 23
+	local fz0, fz1 = tz - 15, tz + 14
+	Structures.fill(ctx, fx0, sy - 3, fz0, fx1, sy - 1, fz1,
+		"craftler_core:dirt")
+	Structures.fill(ctx, fx0, sy, fz0, fx1, sy, fz1,
+		"craftler_core:grass")
+	Structures.fill(ctx, fx0, sy + 1, fz0, fx1, sy + 18, fz1, "air")
+
+	-- Structures on and under the plaza.
+	local shrine_pos = {x = tx - 15, y = sy, z = tz}
+	Structures.face_shrine(ctx, shrine_pos, rng)
+
+	local bunker_pos = {x = tx, y = sy, z = tz}
+	local spots = Structures.bunker(ctx, bunker_pos, rng)
+
+	local vault_base = {x = tx + 10, y = sy - 24, z = tz - 8}
+	for _, s in ipairs(Structures.vault(ctx, vault_base, sy - 24, rng)) do
+		spots[#spots + 1] = s
+	end
+
+	-- Surface stairwell entrance down to the vault entry hall.
+	-- Fill a solid 2-wide shaft, then carve alternating step cells so it
+	-- zigzags down from the plaza into the hall interior.
+	local sx, sz = vault_base.x + 4, vault_base.z + 12
+	for y = sy - 24, sy do
+		Structures.fill(ctx, sx, y, sz, sx + 1, y, sz,
+			"craftler_structures:concrete")
+	end
+	-- Top landing opening.
+	for _, dy in ipairs({0, 1}) do
+		Structures.fill(ctx, sx, sy + dy, sz, sx + 1, sy + dy, sz, "air")
+	end
+	for k = 0, 23 do
+		local x = sx + (k % 2)
+		local y = sy - k
+		Structures.fill(ctx, x, y, sz, x, y, sz, "air")
+	end
+
+	vm:set_data(ctx.data)
+	vm:write_to_map(true)
+
+	-- Inhabitants: structure dwellers plus two extra villagers strolling
+	-- the plaza walkway.
+	Structures.spawn_inhabitants(spots)
+	core.after(0.5, function()
+		for _, pos in ipairs({
+			{x = tx - 8 + 0.5, y = sy + 1, z = tz + 0.5},
+			{x = tx + 7 + 0.5, y = sy + 1, z = tz - 6 + 0.5},
+		}) do
+			if core.registered_entities["craftler_npc:villager"] then
+				core.add_entity(pos, "craftler_npc:villager")
+			end
+		end
+	end)
+
+	-- Combat/loot test corner: crate + enemies on the far plaza edge.
+	core.after(0.55, function()
+		-- Two loot crates along the far edge of the plaza floor.
+		if core.registered_nodes["craftler_rpg:loot_crate"] then
+			for _, dx in ipairs({-2, 2}) do
+				core.set_node({x = fx1 - 3 + dx, y = sy + 1,
+					z = fz1 - 3}, {name = "craftler_rpg:loot_crate"})
+			end
+		end
+		-- Spawn a vault bot and stone guardian for immediate combat tests.
+		if mobs and mobs.add_mob then
+			local corner = fx0 + 4
+			mobs:add_mob({x = corner + 0.5, y = sy + 1, z = fz0 + 8 + 0.5},
+				{name = "craftler_rpg:vault_bot"})
+			mobs:add_mob({x = corner + 2 + 0.5, y = sy + 1,
+				z = fz0 + 12 + 0.5}, {name = "craftler_rpg:stone_guardian"})
+		end
+	end)
+
+	-- Farm animals on the grass edge, if mobs_animal is loaded.
+	local animal_spots = {
+		"mobs_animal:cow", "mobs_animal:sheep", "mobs_animal:chicken",
+	}
+	core.after(0.6, function()
+		for i, aname in ipairs(animal_spots) do
+			if core.registered_entities[aname] then
+				local pos = {x = fx0 + 3 + i * 5 + 0.5, y = sy + 1,
+					z = fz0 + 2 + 0.5}
+				core.add_entity(pos, aname)
+			end
+		end
+	end)
+
+	-- Full Showcase World campus: handcrafted cities around the plaza.
+	if include_cities then
+		local citadel_at = Cities.scrapheap_citadel(ctx,
+			{x = tx + 28, y = sy, z = tz})
+		record_landmark("citadel", citadel_at)
+		local obs_at = Cities.sunken_observatory(ctx,
+			{x = tx - 24, y = sy, z = tz + 24})
+		record_landmark("observatory", obs_at)
+		local barrow_at = Cities.sky_barrow(ctx,
+			{x = tx, y = sy, z = tz - 26})
+		record_landmark("barrow", barrow_at)
+
+		-- Crafting + settlement gear on the plaza, once blocks land.
+		core.after(0.55, function()
+			if core.registered_nodes["craftler_rpg:tech_bench"] then
+				core.set_node({x = fx1 - 8, y = sy + 1, z = fz0 + 3},
+					{name = "craftler_rpg:tech_bench"})
+			end
+			if core.registered_nodes["craftler_settlements:beacon"] then
+				core.set_node({x = fx0 + 5, y = sy + 1, z = fz1 - 4},
+					{name = "craftler_settlements:beacon"})
+			end
+		end)
+
+		-- Loot crates on the outer ring around the campus.
+		core.after(0.6, function()
+			if core.registered_nodes["craftler_rpg:loot_crate"] then
+				for _, off in ipairs({{fx0 - 6, tz}, {fx1 + 6, tz},
+						{tx, fz1 + 6}}) do
+					core.set_node({x = off[1], y = sy + 1, z = off[2]},
+						{name = "craftler_rpg:loot_crate"})
+				end
+			end
+		end)
+
+		-- Sample mobs_animal residents and craftler_rpg enemies on the
+		-- outer perimeter, just beyond the flattened plaza.
+		core.after(0.7, function()
+			for _, aname in ipairs({"mobs_animal:cow", "mobs_animal:sheep",
+					"mobs_animal:pig"}) do
+				if core.registered_entities[aname] then
+					local pos = {x = fx0 - 4.5, y = sy + 1, z = tz + 0.5}
+					core.add_entity(pos, aname)
+				end
+			end
+			if mobs and mobs.add_mob then
+				for _, mname in ipairs({"craftler_rpg:vault_bot",
+						"craftler_rpg:stone_guardian"}) do
+					if core.registered_entities[mname] then
+						mobs:add_mob({x = fx1 + 4.5, y = sy + 1,
+							z = tz + 0.5}, {name = mname})
+					end
+				end
+			end
+		end)
+	end
+
+	if include_cities then
+		return true, ("Showcase World campus built at (%d, %d) — plaza "
+			.. "+ citadel, observatory, barrow with inhabitants.")
+			:format(tx, sy)
+	end
+	return true, ("Showcase plaza built at (%d, %d) — shrine, bunker, "
+		.. "vault + inhabitants spawned."):format(tx, sy)
+end
+
+-- Resolve a build spot ~18 blocks in front of the player and hand it to
+-- build_showcase. Shared by /showcase and /showcase_all.
+local function showcase_near_player(name, include_cities)
+	local player = core.get_player_by_name(name)
+	if not player then return false, "No player." end
+
+	local p = player:get_pos()
+	if not p then return false, "No player position yet." end
+	local dir = player:get_look_horizontal() or 0
+	-- Probe a point ~18 blocks in front of the player.
+	local tx = math.floor(p.x + math.sin(-dir) * 18 + 0.5)
+	local tz = math.floor(p.z + math.cos(-dir) * 18 + 0.5)
+	return build_showcase({x = tx, y = p.y, z = tz}, include_cities)
+end
+
 core.register_chatcommand("showcase", {
 	description = "Build a plaza near you with every structure feature for testing.",
 	params = "",
 	func = function(name)
-		local player = core.get_player_by_name(name)
-		if not player then return false, "No player." end
-
-		local p = player:get_pos()
-		local dir = player:get_look_horizontal() or 0
-		-- Probe a point ~18 blocks in front of the player.
-		local tx = math.floor(p.x + math.sin(-dir) * 18 + 0.5)
-		local tz = math.floor(p.z + math.cos(-dir) * 18 + 0.5)
-
-		-- 56x140x36 region centered on (tx, sy, tz).
-		local vm = VoxelManip()
-		local p1 = {x = tx - 28, y = math.floor(p.y) - 70, z = tz - 18}
-		local p2 = {x = tx + 27, y = math.floor(p.y) + 69, z = tz + 17}
-		local vminp, vmaxp = vm:read_from_map(p1, p2)
-		if not vminp then return false, "No map around you to build on." end
-		local ctx = Structures.wrap(vm, vminp, vmaxp, vm:get_data())
-
-		local sy = Structures.surface_y(ctx, tx, tz) or math.floor(p.y)
-		local rng = Structures.make_rng(PseudoRandom(os.time()))
-
-		-- Level the 48x30 plaza floor: grass on top, dirt below, air above.
-		local fx0, fx1 = tx - 24, tx + 23
-		local fz0, fz1 = tz - 15, tz + 14
-		Structures.fill(ctx, fx0, sy - 3, fz0, fx1, sy - 1, fz1,
-			"craftler_core:dirt")
-		Structures.fill(ctx, fx0, sy, fz0, fx1, sy, fz1,
-			"craftler_core:grass")
-		Structures.fill(ctx, fx0, sy + 1, fz0, fx1, sy + 18, fz1, "air")
-
-		-- Structures on and under the plaza.
-		local shrine_pos = {x = tx - 15, y = sy, z = tz}
-		Structures.face_shrine(ctx, shrine_pos, rng)
-
-		local bunker_pos = {x = tx, y = sy, z = tz}
-		local spots = Structures.bunker(ctx, bunker_pos, rng)
-
-		local vault_base = {x = tx + 10, y = sy - 24, z = tz - 8}
-		for _, s in ipairs(Structures.vault(ctx, vault_base, sy - 24, rng)) do
-			spots[#spots + 1] = s
-		end
-
-		-- Surface stairwell entrance down to the vault entry hall.
-		-- Fill a solid 2-wide shaft, then carve alternating step cells so it
-		-- zigzags down from the plaza into the hall interior.
-		local sx, sz = vault_base.x + 4, vault_base.z + 12
-		for y = sy - 24, sy do
-			Structures.fill(ctx, sx, y, sz, sx + 1, y, sz,
-				"craftler_structures:concrete")
-		end
-		-- Top landing opening.
-		for _, dy in ipairs({0, 1}) do
-			Structures.fill(ctx, sx, sy + dy, sz, sx + 1, sy + dy, sz, "air")
-		end
-		for k = 0, 23 do
-			local x = sx + (k % 2)
-			local y = sy - k
-			Structures.fill(ctx, x, y, sz, x, y, sz, "air")
-		end
-
-		vm:set_data(ctx.data)
-		vm:write_to_map(true)
-
-		-- Inhabitants: structure dwellers plus two extra villagers strolling
-		-- the plaza walkway.
-		Structures.spawn_inhabitants(spots)
-		core.after(0.5, function()
-			for _, pos in ipairs({
-				{x = tx - 8 + 0.5, y = sy + 1, z = tz + 0.5},
-				{x = tx + 7 + 0.5, y = sy + 1, z = tz - 6 + 0.5},
-			}) do
-				if core.registered_entities["craftler_npc:villager"] then
-					core.add_entity(pos, "craftler_npc:villager")
-				end
-			end
-		end)
-
-		-- Combat/loot test corner: crate + enemies on the far plaza edge.
-		core.after(0.55, function()
-			-- Two loot crates along the far edge of the plaza floor.
-			if core.registered_nodes["craftler_rpg:loot_crate"] then
-				for _, dx in ipairs({-2, 2}) do
-					core.set_node({x = fx1 - 3 + dx, y = sy + 1,
-						z = fz1 - 3}, {name = "craftler_rpg:loot_crate"})
-				end
-			end
-			-- Spawn a vault bot and stone guardian for immediate combat tests.
-			if mobs and mobs.add_mob then
-				local corner = fx0 + 4
-				mobs:add_mob({x = corner + 0.5, y = sy + 1, z = fz0 + 8 + 0.5},
-					{name = "craftler_rpg:vault_bot"})
-				mobs:add_mob({x = corner + 2 + 0.5, y = sy + 1,
-					z = fz0 + 12 + 0.5}, {name = "craftler_rpg:stone_guardian"})
-			end
-		end)
-
-		-- Farm animals on the grass edge, if mobs_animal is loaded.
-		local animal_spots = {
-			"mobs_animal:cow", "mobs_animal:sheep", "mobs_animal:chicken",
-		}
-		core.after(0.6, function()
-			for i, aname in ipairs(animal_spots) do
-				if core.registered_entities[aname] then
-					local pos = {x = fx0 + 3 + i * 5 + 0.5, y = sy + 1,
-						z = fz0 + 2 + 0.5}
-					core.add_entity(pos, aname)
-				end
-			end
-		end)
-
-		return true, ("Showcase plaza built at (%d, %d) — shrine, bunker, "
-			.. "vault + inhabitants spawned."):format(tx, sy)
+		return showcase_near_player(name, false)
 	end,
 })
+
+core.register_chatcommand("showcase_all", {
+	description = "Build the full Showcase World campus near you: plaza "
+		.. "+ Scrapheap Citadel, Sunken Observatory and Sky Barrow.",
+	params = "",
+	func = function(name)
+		return showcase_near_player(name, true)
+	end,
+})
+
+-- Optional auto-showcase: when craftler.showcase_mode is enabled, raise the
+-- campus once per world for the first joiner (once blocks have settled).
+core.register_on_joinplayer(function(player)
+	if not core.settings:get_bool("craftler.showcase_mode", false) then
+		return
+	end
+	if storage:get_string("showcase_built") ~= "" then return end
+	core.after(1.5, function()
+		local p = player:get_pos()
+		if not p then return end
+		storage:set_string("showcase_built", core.pos_to_string(p))
+		build_showcase({x = math.floor(p.x + 0.5), y = p.y,
+			z = math.floor(p.z + 0.5)}, true)
+	end)
+end)

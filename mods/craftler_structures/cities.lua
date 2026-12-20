@@ -60,9 +60,10 @@ end
 
 -- Build an enclosed rectangular building: perimeter walls `h` courses high
 -- from sy+1, flat roof slab one course above the walls, interior hollowed.
--- The caller carves doors and decorates the inside afterwards.
-local function shell(ctx, x0, z0, x1, z1, h, wall)
-	local sy = shell.sy
+-- The caller carves doors and decorates the inside afterwards. `sy` is the
+-- ground level under the footprint (passed explicitly so this works on
+-- plain Lua 5.1 too, where functions cannot carry fields).
+local function shell(ctx, sy, x0, z0, x1, z1, h, wall)
 	-- Perimeter walls (two passes so corners belong to both axes).
 	for x = x0, x1 do
 		put(ctx, x, sy + 1, z0, wall)
@@ -94,7 +95,6 @@ end
 -- gatehouse, and a central reactor plaza feeding four named-NPC buildings.
 function Cities.scrapheap_citadel(ctx, pos)
 	local cx, cz, sy = pos.x, pos.z, pos.y
-	shell.sy = sy -- shell() reads the ground level from here
 
 	-- 1) Flatten a 39x39 foundation and clear sky above ----------------------
 	local fx0, fx1, fz0, fz1 = cx - 19, cx + 19, cz - 19, cz + 19
@@ -180,7 +180,7 @@ function Cities.scrapheap_citadel(ctx, pos)
 	box(ctx, cx + 4, sy, cz + 11, cx + 8, sy, cz + 12, CARPET) -- command door
 
 	-- 6a) Iron Forge (NW): smithy with hearth, crates and Vex Ironjaw --------
-	shell(ctx, cx - 15, cz - 14, cx - 7, cz - 8, 3, BRICK)
+	shell(ctx, sy, cx - 15, cz - 14, cx - 7, cz - 8, 3, BRICK)
 	for _, c in ipairs({{cx - 15, cz - 14}, {cx - 7, cz - 14},
 			{cx - 15, cz - 8}, {cx - 7, cz - 8}}) do
 		box(ctx, c[1], sy + 1, c[2], c[1], sy + 3, c[2], PILLAR)
@@ -197,7 +197,7 @@ function Cities.scrapheap_citadel(ctx, pos)
 		"Vex Ironjaw", "Blacksmith")
 
 	-- 6b) Wasteland Archive (NE): library/clinic with books and terminals -----
-	shell(ctx, cx + 7, cz - 14, cx + 15, cz - 8, 3, CONCRETE)
+	shell(ctx, sy, cx + 7, cz - 14, cx + 15, cz - 8, 3, CONCRETE)
 	box(ctx, cx + 7, sy + 4, cz - 14, cx + 15, sy + 4, cz - 8, CONCRETE) -- roof
 	-- Vault-glass window bands on the north and east walls.
 	box(ctx, cx + 8, sy + 2, cz - 14, cx + 14, sy + 3, cz - 14, GLASS)
@@ -236,7 +236,7 @@ function Cities.scrapheap_citadel(ctx, pos)
 		"Two-Bit Kael", "Merchant")
 
 	-- 6d) Command Hall (SE): 2-story keep with war table and loot -------------
-	shell(ctx, cx + 7, cz + 8, cx + 15, cz + 15, 3, BRICK)
+	shell(ctx, sy, cx + 7, cz + 8, cx + 15, cz + 15, 3, BRICK)
 	-- Metal-trim corner buttresses.
 	for _, c in ipairs({{cx + 7, cz + 8}, {cx + 15, cz + 8},
 			{cx + 7, cz + 15}, {cx + 15, cz + 15}}) do
