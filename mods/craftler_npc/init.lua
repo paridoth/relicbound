@@ -1,4 +1,4 @@
--- craftler_npc: LLM-powered NPCs for Craftler
+-- craftler_npc: LLM-powered 3D NPCs for Relicbound
 
 local modname = core.get_current_modname()
 local modpath = core.get_modpath(modname)
@@ -16,7 +16,7 @@ if not http_api then
 end
 
 local DEFAULT_URL = "http://100.83.48.106:8080/v1/chat/completions"
-local DEFAULT_MODEL = "qwen4-35b-a3b"
+local DEFAULT_MODEL = "llama-3.1-8b-instruct"
 
 local llm_client = LLM.new(http_api, {
 	url = core.settings:get("craftler_npc.llm_url") or DEFAULT_URL,
@@ -25,6 +25,11 @@ local llm_client = LLM.new(http_api, {
 	timeout = tonumber(core.settings:get("craftler_npc.llm_timeout")) or 30,
 	max_tokens = tonumber(core.settings:get("craftler_npc.llm_max_tokens")) or 180,
 })
+
+craftler_npc = {
+	llm_client = llm_client,
+	http_api = http_api,
+}
 
 -- Voice bridge (local TTS/STT) -------------------------------------------------
 
@@ -35,10 +40,10 @@ local voice_url = core.settings:get("craftler_npc.voice_url")
 -- Speak text aloud through the local Voice Bridge (async; never breaks gameplay).
 local function voice_speak(persona, text)
 	if not voice_enabled or not http_api or not text then return end
-	http_api:fetch({
+	http_api.fetch({
 		url = voice_url .. "/speak",
 		method = "POST",
-		headers = {["Content-Type"] = "application/json"},
+		extra_headers = {"Content-Type: application/json"},
 		data = core.write_json({
 			npc_id = (persona and persona.id) or "player",
 			name = (persona and persona.name) or "",
@@ -226,7 +231,7 @@ local function npc_combat_step(self, dtime)
 	if dist <= 2.6 and self._atk_cd >= 1.1 then
 		self._atk_cd = 0
 		local dir = vector.normalize({x = delta.x, y = 0, z = delta.z})
-		obj:punch(self.object, 1.0, {full_punch_interval = 1.0,
+		target:punch(self.object, 1.0, {full_punch_interval = 1.0,
 			damage_groups = {fleshy = self.stats.atk_dmg}}, dir)
 	end
 	return true
@@ -349,6 +354,9 @@ core.register_entity("craftler_npc:villager", {
 			visual_size = {x = scale, y = scale, z = scale},
 			hp_max = self.stats.max_hp,
 		})
+		if self.object.set_hp then
+			self.object:set_hp(math.max(1, math.floor(self.stats.hp)))
+		end
 		self._anim_state = nil
 		set_anim(self, "idle")
 		-- Fall under gravity and settle on the ground.
@@ -511,6 +519,20 @@ core.register_entity("craftler_npc:villager", {
 		craftler_npc_show_dialog(name, self)
 	end,
 
+	on_punch = function(self)
+		if self.object and self.object.get_hp then
+			core.after(0, function()
+				if self.object and self.object.get_hp then
+					local hp = self.object:get_hp()
+					if type(hp) == "number" and hp > 0 then
+						self.stats.hp = hp
+						refresh_nametag(self)
+					end
+				end
+			end)
+		end
+	end,
+
 	on_death = function(self, killer) -- luacheck: ignore killer
 		local p = self.persona or {}
 		core.chat_send_all(("%s (Lv.%d) has fallen in battle!"):format(
@@ -550,10 +572,10 @@ local function dialog_formspec(self, status_text)
 		("label[0.3,0.1;%s — %s]"):format(esc(p.name), esc(p.role)),
 		("textarea[0.5,0.8;7.6,5.4;;Dialogue;%s]"):format(esc(format_dialog_log(self.history))),
 		"field_close_on_enter[msg;false]",
-		"field[0.5,6.6;5.6,1;msg;Say something:;]",
-		"button[6.3,6.4;1.8,1;send;Send]",
-		"button[8.3,6.4;2.5,1;trade;Trade / Services]",
-		"button[9.9,6.4;0.9,1;mic;Mic]",
+		"field[0.5,6.6;5.4,1;msg;Say something:;]",
+		"button[5.9,6.4;1.5,1;send;Send]",
+		"button[7.5,6.4;2.2,1;trade;Trade / Services]",
+		"button[9.8,6.4;0.9,1;mic;Mic]",
 		"tooltip[mic;Speak (Voice Bridge)]",
 		-- Quick orders: switch mode immediately, no LLM round-trip.
 		"button[0.5,7.7;2.5,0.9;explore;Explore]",
@@ -726,10 +748,10 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 				.. "tools/voice_bridge.py.")
 		else
 			craftler_npc_show_dialog(name, pending.entity, "Listening...")
-			http_api:fetch({
+			http_api.fetch({
 				url = voice_url .. "/listen",
 				method = "POST",
-				headers = {["Content-Type"] = "application/json"},
+				extra_headers = {"Content-Type: application/json"},
 				data = core.write_json({seconds = 4}),
 			}, function(res)
 				local pending_now = pending_dialogs[name]
@@ -754,10 +776,26 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 		return
 	end
 	-- Quick-order buttons: switch mode immediately, no LLM round-trip.
-	if fields.explore then set_mode_explore(pending.entity) end
-	if fields.delve then set_mode_delve(pending.entity, name) end
-	if fields.guard then set_mode_guard(pending.entity) end
-	if fields.rest then set_mode_rest(pending.entity) end
+	if fields.explore then
+		set_mode_explore(pending.entity)
+		craftler_npc_show_dialog(name, pending.entity, "Mode: Exploring")
+		return
+	end
+	if fields.delve then
+		set_mode_delve(pending.entity, name)
+		craftler_npc_show_dialog(name, pending.entity, "Mode: Delving with you")
+		return
+	end
+	if fields.guard then
+		set_mode_guard(pending.entity)
+		craftler_npc_show_dialog(name, pending.entity, "Mode: Guarding this spot")
+		return
+	end
+	if fields.rest then
+		set_mode_rest(pending.entity)
+		craftler_npc_show_dialog(name, pending.entity, "Mode: Resting to recover HP")
+		return
+	end
 	if (sent_by_button or sent_by_enter) and fields.msg and fields.msg ~= "" then
 		send_to_llm(name, pending.entity, fields.msg)
 	end

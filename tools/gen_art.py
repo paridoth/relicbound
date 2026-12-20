@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Craftler main-menu art and 16x16 item textures with PIL."""
+"""Generate Relicbound main-menu art and starter item textures with PIL."""
 import os, math, random
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -109,11 +109,11 @@ def make_header():
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    font_big = ImageFont.truetype(FONT_BOLD, 58)
-    font_small = ImageFont.truetype(FONT_BOLD, 17)
+    font_big = ImageFont.truetype(FONT_BOLD, 54)
+    font_small = ImageFont.truetype(FONT_BOLD, 16)
 
-    title = "CRAFTLER"
-    subtitle = "RUINS  \u2022  VAULTS  \u2022  FACTIONS"
+    title = "RELICBOUND"
+    subtitle = "SANCTUARY  \u2022  RELICS  \u2022  FACTIONS  \u2022  DIMENSIONS"
 
     bb = d.textbbox((0, 0), title, font=font_big)
     tw = bb[2] - bb[0]

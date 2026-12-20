@@ -91,12 +91,22 @@ local function on_enemy_die(key, def, self)
 		end
 	end
 
-	-- Occasionally drop rolled loot at the death spot.
+	-- Occasionally drop rolled loot, socketable runes, or a Monster Core.
 	if math.random(def.loot_chance) == 1 then
 		local stack = rpg.roll_loot(2)
 		if stack then
 			core.add_item(pos, stack) -- luacheck: ignore
 		end
+	end
+	if math.random(7) == 1 then
+		local runes = {"rune_vampiric", "rune_shock", "rune_frost", "rune_arcane"}
+		local rname = "craftler_rpg:" .. runes[math.random(#runes)]
+		if core.registered_items[rname] then
+			core.add_item(pos, rname)
+		end
+	end
+	if math.random(6) == 1 and core.registered_items["craftler_ranch:monster_core"] then
+		core.add_item(pos, "craftler_ranch:monster_core")
 	end
 end
 
@@ -113,15 +123,20 @@ local MOB_TEXTURES = {
 }
 
 for key, def in pairs(ENEMY_DEFS) do
+	local tex = MOB_TEXTURES[key]
+	local tex_list = (def.visual == "cube")
+		and {tex, tex, tex, tex, tex, tex}
+		or {tex}
 	mobs:register_mob("craftler_rpg:" .. key, {
 		type = "monster",
 		attack_type = "dogfight",
 		description = def.desc,
+		hp_min = def.hp_min or def.hp_max,
 		hp_max = def.hp_max,
 		damage = def.damage,
 		visual = def.visual or "mesh",
 		mesh = def.mesh or "character.b3d",
-		textures = {MOB_TEXTURES[key]},
+		textures = tex_list,
 		visual_size = def.visual_size or {x = 1.0, y = 1.0},
 		glow = def.glow,
 		fly = def.fly,
@@ -133,7 +148,6 @@ for key, def in pairs(ENEMY_DEFS) do
 		jump_height = 4,
 		reach = 2,
 		knock_back = 1.0,
-		hp_min = def.hp_min,
 		drops = def.drops or {
 			{name = "craftler_core:scrap", chance = 3, min = 1, max = 2},
 		},
@@ -177,9 +191,9 @@ core.register_chatcommand("spawn_enemy", {
 		end
 
 		local pos = player:get_pos()
-		local dir = player:get_look_horizontal()
+		local dir = player:get_look_horizontal() or 0
 		pos = vector.add(pos, {
-			x = -math.sin(dir) * 3, y = 0.5, z = -math.cos(dir) * 3,
+			x = -math.sin(dir) * 3, y = 0.5, z = math.cos(dir) * 3,
 		})
 
 		local ok = mobs:add_mob(pos, {name = mob_name})

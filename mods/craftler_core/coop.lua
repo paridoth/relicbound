@@ -2,6 +2,11 @@
 
 local core_storage = core.get_mod_storage()
 
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor and ctor(s) or nil
+end
+
 -- Sanctuary position bookkeeping (used by craftler_structures/sanctuary.lua).
 function craftler_core.set_sanctuary_pos(pos)
 	if not pos then return end
@@ -54,14 +59,22 @@ core.register_chatcommand("ghost", {
 	end,
 })
 
+-- Re-apply ghost visuals when a ghost player rejoins.
+core.register_on_joinplayer(function(player)
+	if player and craftler_core.is_ghost(player:get_player_name()) then
+		apply_ghost_visuals(player, true)
+	end
+end)
+
 -- Ghosts (and everyone inside the Sanctuary) take no damage ---------------------------
 
 core.register_on_player_hpchange(function(player, hp_change)
-	if not player or hp_change >= 0 then return end
+	if not player or hp_change >= 0 then return hp_change end
 	local name = player:get_player_name()
 	if craftler_core.is_ghost(name) then return 0 end
 	if craftler_core.is_in_sanctuary(player:get_pos()) then return 0 end
-end)
+	return hp_change
+end, true)
 
 -- Ghosts cannot punch: their blows pass through players -------------------------------
 
@@ -106,9 +119,12 @@ end
 
 -- Adventurer Gravestones ----------------------------------------------------------------
 
--- Items that always stay in the player's pack even through death.
+--Items that always stay in the player's pack even through death.
 local KEEP_ON_DEATH = {
 	["craftler_structures:wayfinder"] = true,
+	["craftler_dimensions:rift_tuner"] = true,
+	["craftler_core:guide_book"] = true,
+	["craftler_core:lore_book"] = true,
 }
 
 local function keep_stack(stack)
@@ -136,8 +152,12 @@ local function grave_spot(pos)
 		local probe = {x = p.x, y = p.y - i, z = p.z}
 		local node = core.get_node_or_nil(probe)
 		if node and node.name ~= "ignore"
-				and node.name ~= "air" and node.name ~= "flowing_water" then
-			return probe
+				and node.name ~= "air" and not node.name:find("water") then
+			local above = {x = probe.x, y = probe.y + 1, z = probe.z}
+			local anode = core.get_node_or_nil(above)
+			if not anode or anode.name == "air" or anode.name:find("water") then
+				return above
+			end
 		end
 	end
 	return p
@@ -210,22 +230,25 @@ function craftler_core.gravestone_restore(pos, clicker)
 	if not meta then return false end
 	local owner = meta:get_string("owner")
 	if owner ~= "" and owner ~= clicker:get_player_name() then
-		return false, "This gravestone belongs to " .. owner "."
+		return false, "This gravestone belongs to " .. owner .. "."
 	end
 	local stored = core.deserialize(meta:get_string("items")) or {}
 	local inv = clicker:get_inventory()
 	if inv then
 		for _, itemstring in ipairs(stored) do
-			-- ItemStack(itemstring) is available on modern Luanti; fall back
-			-- to a manual name/count parse for safety.
-			local ok, stack = pcall(core.ItemStack, itemstring)
-			if not ok or not stack or stack:is_empty() then
+			local ok, stack = pcall(make_stack, itemstring)
+			if not ok or not stack or (stack.is_empty and stack:is_empty()) then
 				local nm, cnt = itemstring:match("^(.-)%s+(%d+)$")
-				stack = core.ItemStack(nm or itemstring)
-				if stack and cnt then stack:set_count(tonumber(cnt) or 1) end
+				stack = make_stack(nm or itemstring)
+				if stack and cnt and stack.set_count then
+					stack:set_count(tonumber(cnt) or 1)
+				end
 			end
-			if stack and not stack:is_empty() then
-				inv:add_item("main", stack)
+			if stack and (not stack.is_empty or not stack:is_empty()) then
+				local leftover = inv:add_item("main", stack)
+				if leftover and leftover.is_empty and not leftover:is_empty() then
+					core.add_item(pos, leftover)
+				end
 			end
 		end
 	end

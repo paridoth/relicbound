@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Milestone 23 — regenerate all 16x16 Craftler textures at 32x32.
+"""Milestone 23 — regenerate all 16x16 Relicbound textures at 32x32.
 
 Scans every PNG under mods/craftler_*/textures/, leaves entity skins
 (64x32 / 64x64) untouched, and upgrades each 16x16 texture to a crisp

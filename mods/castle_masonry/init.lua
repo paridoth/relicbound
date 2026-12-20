@@ -1,9 +1,17 @@
 castle_masonry = {}
 
-castle_masonry.sounds = {}
+castle_masonry.sounds = setmetatable({}, {
+	__index = function()
+		return function(tbl) return tbl or {} end
+	end,
+})
 
-if minetest.get_modpath("default") then
-	castle_masonry.sounds = default
+if minetest.get_modpath("default") and type(rawget(_G, "default")) == "table" then
+	for k, v in pairs(default) do
+		if type(v) == "function" and k:match("^node_sound_") then
+			castle_masonry.sounds[k] = v
+		end
+	end
 end
 
 if minetest.get_modpath("mcl_sounds") then
@@ -41,8 +49,22 @@ end
 
 castle_masonry.materials = {}
 
+local function resolve_node_def(nodename)
+	if not nodename then return nil end
+	local actual = (core.registered_aliases and core.registered_aliases[nodename]) or nodename
+	return core.registered_nodes[actual]
+end
+
 local function register_material(def, setting_default)
 	if read_setting("castle_masonry_" .. def.name, setting_default) then
+		local probe = def.composition_material or def.craft_material
+		if probe and not probe:match("^group:") and not resolve_node_def(probe) then
+			return
+		end
+		-- Prefer the target node's own Relicbound 32x32 tiles over missing default_*.png tiles.
+		if type(def.tile) == "string" and def.tile:match("^default_") then
+			def.tile = nil
+		end
 		table.insert(castle_masonry.materials, def)
 	end
 end
@@ -99,7 +121,7 @@ end
 
 castle_masonry.get_material_properties = function(material)
 	local nodename = material.composition_material or material.craft_material
-	local composition_def = core.registered_nodes[nodename]
+	local composition_def = resolve_node_def(nodename)
 	assert(composition_def, "Node " .. nodename .. " not found")
 
 	local burn_time = core.get_craft_result({method="fuel", width=1, items={ItemStack(nodename)}}).time

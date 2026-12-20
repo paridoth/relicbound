@@ -1,5 +1,5 @@
 -- craftler_settlements: procedural wasteland outposts, claimable co-op
--- beacons, and base defense for Craftler.
+-- beacons, village adoption, and base defense for Relicbound.
 
 local BEACON_NODE = "craftler_settlements:beacon"
 
@@ -95,11 +95,7 @@ core.register_node(BEACON_NODE, {
 	end,
 })
 
-core.register_on_player_leave_function(function(player)
-	open_beacon_ui[player:get_player_name()] = nil
-end)
-
-core.register_on_player_quit(function(player)
+core.register_on_leaveplayer(function(player)
 	open_beacon_ui[player:get_player_name()] = nil
 end)
 
@@ -141,12 +137,13 @@ local function find_surface_y(x, z, from_y)
 	local data = vm:get_data()
 	local area = VoxelArea:new({MinEdge = vminp, MaxEdge = vmaxp})
 	local air = cid("air")
-	for y = vmaxp.y, math.max(vminp.y, from_y), -1 do
+	local ign = cid("ignore")
+	for y = math.min(vmaxp.y, from_y), vminp.y, -1 do
 		if area:contains(x, y, z) then
 			local here = data[area:index(x, y, z)]
 			local above = (y + 1 <= vmaxp.y)
 				and data[area:index(x, y + 1, z)] or air
-			if here ~= air and above == air then
+			if here ~= air and here ~= ign and above == air then
 				return y
 			end
 		end
@@ -285,10 +282,10 @@ core.register_globalstep(function(dtime)
 			if sname == "" then sname = "Outpost" end
 			core.chat_send_all(("The raider wave at %s has been beaten back!")
 				:format(sname))
-			local p = core.get_player_by_name(wave.trigger or "")
-			if p then
-				p:send_chat_message("Wave cleared! Claim your defense reward "
-					.. "at the settlement beacon.")
+			if wave.trigger and wave.trigger ~= ""
+					and core.get_player_by_name(wave.trigger) then
+				core.chat_send_player(wave.trigger,
+					"Wave cleared! Claim your defense reward at the settlement beacon.")
 			end
 			active_waves[key] = nil
 		end
@@ -311,8 +308,10 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 				.. "label[0.5,2.5;You are now the village's Hero Patron!]")
 		end
 	elseif fields.tribute then
-		if not collect_tribute(name, pos) then
-			player:send_chat_message("Tribute not ready yet (every 120s).")
+		if collect_tribute(name, pos) then
+			core.chat_send_player(name, "Patron tribute collected!")
+		else
+			core.chat_send_player(name, "Tribute not ready yet (every 120s).")
 		end
 	elseif fields.claim then
 		claim_defense_reward(name, pos)
@@ -365,21 +364,27 @@ local generate_outpost
 
 -- Generate a full wasteland outpost at `pos` (the ground block under the
 -- settlement center). Flattens a 19x19 platform, builds two huts plus the
--- central beacon and a loot crate, then seeds inhabitants.
-generate_outpost = function(pos)
-	local p1 = {x = pos.x - 32, y = math.max(pos.y - 128, -30912), z = pos.z - 32}
-	local p2 = {x = pos.x + 32, y = pos.y + 64, z = pos.z + 32}
-	local vm = VoxelManip()
-	local vminp, vmaxp = vm:read_from_map(p1, p2)
-	if not vminp then return false end
-
-	local ctx = {
-		vm = vm,
-		minp = vminp,
-		maxp = vmaxp,
-		data = vm:get_data(),
-		area = VoxelArea:new({MinEdge = vminp, MaxEdge = vmaxp}),
-	}
+-- central beacon and a loot crate, then seeds inhabitants. When `existing_ctx`
+-- is passed (from register_on_generated), writes directly into the mapgen VM.
+generate_outpost = function(pos, existing_ctx)
+	local ctx = existing_ctx
+	local vm
+	if not ctx then
+		local p1 = {x = pos.x - 32, y = math.max(pos.y - 64, -30912), z = pos.z - 32}
+		local p2 = {x = pos.x + 32, y = pos.y + 48, z = pos.z + 32}
+		vm = VoxelManip()
+		local vminp, vmaxp = vm:read_from_map(p1, p2)
+		if not vminp then return false end
+		ctx = {
+			vm = vm,
+			minp = vminp,
+			maxp = vmaxp,
+			data = vm:get_data(),
+			area = VoxelArea:new({MinEdge = vminp, MaxEdge = vmaxp}),
+		}
+	else
+		vm = ctx.vm
+	end
 	local cobble = cid("craftler_core:cobble")
 	local dirt = cid("craftler_core:dirt")
 	local air_id = cid("air")
@@ -389,8 +394,10 @@ generate_outpost = function(pos)
 	for x = pos.x - 9, pos.x + 9 do
 		for z = pos.z - 9, pos.z + 9 do
 			if inside_area(ctx, {x = x, y = pos.y, z = z}) then
-				for y = pos.y - 3, pos.y - 1 do
-					ctx.data[ctx.area:index(x, y, z)] = dirt
+				for y = math.max(ctx.minp.y, pos.y - 3), pos.y - 1 do
+					if inside_area(ctx, {x = x, y = y, z = z}) then
+						ctx.data[ctx.area:index(x, y, z)] = dirt
+					end
 				end
 				ctx.data[ctx.area:index(x, pos.y, z)] = cobble
 				for y = pos.y + 1, math.min(pos.y + 8, ctx.maxp.y) do
@@ -401,12 +408,19 @@ generate_outpost = function(pos)
 	end
 
 	-- Two small huts flanking the settlement center.
-	build_hut(ctx, {x = pos.x - 6, y = pos.y, z = pos.z - 5})
-	build_hut(ctx, {x = pos.x + 5, y = pos.y, z = pos.z + 6})
+	if inside_area(ctx, {x = pos.x - 8, y = pos.y + 4, z = pos.z - 7})
+			and inside_area(ctx, {x = pos.x + 7, y = pos.y, z = pos.z + 8}) then
+		build_hut(ctx, {x = pos.x - 6, y = pos.y, z = pos.z - 5})
+		build_hut(ctx, {x = pos.x + 5, y = pos.y, z = pos.z + 6})
+	end
 
 	vm:set_data(ctx.data)
 	vm:calc_lighting()
-	vm:write_to_map(true)
+	if existing_ctx then
+		vm:write_to_map()
+	else
+		vm:write_to_map(true)
+	end
 
 	-- Beacon at the center of the platform (via set_node so meta works),
 	-- then inhabitants and a loot crate shortly after.
@@ -438,17 +452,21 @@ end
 local OUTPOST_CHANCE = 12
 
 core.register_on_generated(function(minp, maxp, blockseed)
+	if maxp.y < 2 or minp.y > 35 then return end
+	local rng = PseudoRandom(blockseed + 7)
+	if rng:next(1, OUTPOST_CHANCE) ~= 1 then return end
+
+	-- Don't overwrite the Sanctuary Estate around (0, 0).
+	local cx = math.floor((minp.x + maxp.x) / 2)
+	local cz = math.floor((minp.z + maxp.z) / 2)
+	if math.abs(cx) < 52 and math.abs(cz) < 52 then return end
+
 	local vm, emin, emax = core.get_mapgen_object("voxelmanip")
 	if not vm then return end
 	local data = vm:get_data()
 	local area = VoxelArea:new({MinEdge = emin, MaxEdge = emax})
-	local rng = PseudoRandom(blockseed + 7)
-
-	if rng(1, OUTPOST_CHANCE) ~= 1 then return end
 
 	-- Only build outposts on gentle surface levels in [2, 30].
-	local cx = math.floor((minp.x + maxp.x) / 2)
-	local cz = math.floor((minp.z + maxp.z) / 2)
 	local air_id = cid("air")
 	local sy = nil
 	for y = emax.y, emin.y, -1 do
@@ -461,7 +479,9 @@ core.register_on_generated(function(minp, maxp, blockseed)
 	end
 	if not sy or sy < 2 or sy > 30 then return end
 
-	generate_outpost({x = cx, y = sy, z = cz})
+	generate_outpost({x = cx, y = sy, z = cz}, {
+		vm = vm, minp = emin, maxp = emax, data = data, area = area,
+	})
 end)
 
 -- Chat command -------------------------------------------------------------------

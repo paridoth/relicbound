@@ -1,4 +1,4 @@
--- craftler_quests: procedural faction quests for Craftler.
+-- craftler_quests: procedural faction quests for Relicbound.
 -- Factions offer hunt-style quests (kill N of an enemy). Progress is tracked
 -- in player meta, rewards flow through craftler_rpg (XP) and
 -- craftler_factions (reputation), and a sfinv page + /quests command let the
@@ -148,7 +148,7 @@ sfinv.register_page("craftler_quests:log", {
 	get = function(self, player, context)
 		local text = quests_api.format_quest_log(player:get_player_name())
 		return sfinv.make_formspec(player, context,
-			"textarea[0.3,0.4;9.4,8.6;;Quests;"
+			"textarea[0.3,0.3;7.8,8.0;;Quests;"
 			.. core.formspec_escape(text) .. "]", false)
 	end,
 })

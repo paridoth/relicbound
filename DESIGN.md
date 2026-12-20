@@ -1,7 +1,7 @@
-# Craftler — Design Document & Overnight Roadmap
+# Relicbound — Design Document & Overnight Roadmap
 
 ## Vision
-**Craftler** is a standalone Luanti voxel co-op RPG blending:
+**Relicbound** is a standalone Luanti voxel co-op RPG blending:
 - **Dwarf Fortress**: 200-year procedural world pre-history, cataclysms, named heroes, and lost legendary relics (`craftler_lore`).
 - **Master of Orion 2 / Civ 4 / Alpha Centauri**: 4 ideological factions with territory, rivalries, diplomacy, and LLM-driven NPCs whose dialogue changes reputation, issues quests, and recruits companions (`craftler_factions`, `craftler_npc`).
 - **Diablo 2**: XP, levels, Might/Tech/Arcane stats, active skills, rarity/affix gear, armor, and named bosses (`craftler_rpg`, `craftler_quests`).

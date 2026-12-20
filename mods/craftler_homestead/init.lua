@@ -12,12 +12,17 @@ local GARDEN_SOIL = "craftler_homestead:garden_soil"
 -- Helpers
 -- ---------------------------------------------------------------------------
 
--- Drops item stacks at `pos` (mock-friendly).
+-- Drops item stacks at `pos` (works in both real Luanti and unit test mocks).
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor and ctor(s) or s
+end
+
 local function drop_items(pos, entries)
 	for _, e in ipairs(entries) do
-		if core.ItemStack and core.add_item then
+		if core.add_item then
 			pcall(function()
-				core.add_item(pos, core.ItemStack(e.name .. " " .. e.count))
+				core.add_item(pos, make_stack(e.name .. " " .. e.count))
 			end)
 		end
 	end
@@ -63,28 +68,45 @@ local function register_herb(name, tile, next_stage)
 		walkable = false,
 		selection_box = {type = "fixed", fixed = {-0.3, -0.5, -0.3, 0.3, 0.4, 0.3}},
 		groups = {snappy = 3, herb = 1},
+		on_construct = function(pos)
+			if next_stage and core.get_node_timer then
+				core.get_node_timer(pos):start(10)
+			end
+		end,
 		on_timer = function(pos)
-			if not next_stage then return end
+			if not next_stage then return false end
 			-- Only grow while planted on irrigated soil.
 			local below = core.get_node({x = pos.x, y = pos.y - 1, z = pos.z})
 			if below and below.name == GARDEN_SOIL then
 				core.swap_node(pos, {name = next_stage})
-				return 10
+				if HERB_NEXT[next_stage] and core.get_node_timer then
+					core.get_node_timer(pos):start(10)
+				end
 			end
+			return false
 		end,
 		on_rightclick = function(pos, _, clicker, itemstack)
-			if next_stage and fertilize_crop(itemstack) then
+			local held = itemstack or (clicker and clicker.get_wielded_item
+				and clicker:get_wielded_item())
+			if next_stage and fertilize_crop(held) then
+				core.swap_node(pos, {name = next_stage})
+				if HERB_NEXT[next_stage] and core.get_node_timer then
+					core.get_node_timer(pos):start(10)
+				end
+				if itemstack and itemstack.take_item then
+					itemstack:take_item(1)
+					return itemstack
+				end
 				local inv = clicker and clicker.get_inventory
 					and clicker:get_inventory()
-				if inv and inv:contains_item("main", "craftler_homestead:fertilizer") then
+				if inv and inv.contains_item
+						and inv:contains_item("main", "craftler_homestead:fertilizer") then
 					inv:remove_item("main", "craftler_homestead:fertilizer 1")
-					core.swap_node(pos, {name = next_stage})
-					return itemstack
 				end
 			end
 			return itemstack
 		end,
-		after_dig_node = function(pos, _, _, digger)
+		after_dig_node = function(pos, _, _, _digger)
 			if name == "herb_3" then
 				-- Harvest: 2 healing herbs + 2 seed packets!
 				drop_items(pos, {
@@ -99,6 +121,21 @@ end
 register_herb("herb_1", "hs_herb_1.png", HERB_NEXT["craftler_homestead:herb_1"])
 register_herb("herb_2", "hs_herb_2.png", HERB_NEXT["craftler_homestead:herb_2"])
 register_herb("herb_3", "hs_herb_3.png", nil)
+
+-- ABM backup so VoxelManip-planted Sanctuary herbs also grow naturally.
+core.register_abm({
+	label = "craftler_homestead:herb_growth",
+	nodenames = {"craftler_homestead:herb_1", "craftler_homestead:herb_2"},
+	interval = 12,
+	chance = 2,
+	action = function(pos, node)
+		local below = core.get_node({x = pos.x, y = pos.y - 1, z = pos.z})
+		local nxt = HERB_NEXT[node.name]
+		if below and below.name == GARDEN_SOIL and nxt then
+			core.swap_node(pos, {name = nxt})
+		end
+	end,
+})
 
 -- ---------------------------------------------------------------------------
 -- Items: seed packet (plants herbs on garden soil)
@@ -116,6 +153,9 @@ core.register_craftitem("craftler_homestead:herb_seeds", {
 		local here = core.get_node(above)
 		if here and here.name == "air" then
 			core.swap_node(above, {name = "craftler_homestead:herb_1"})
+			if core.get_node_timer then
+				core.get_node_timer(above):start(10)
+			end
 			itemstack:take_item(1)
 		end
 		return itemstack
@@ -132,9 +172,10 @@ core.register_craftitem("craftler_homestead:aether_berry", {
 	on_use = function(itemstack, user)
 		if user and user.get_hp then
 			local hp = user:get_hp() or 0
-			if hp > 0 then user:set_hp(hp + 2) end
+			if hp > 0 then user:set_hp(math.min(20, hp + 2)) end
 		end
-		return itemstack:take_item(1)
+		itemstack:take_item(1)
+		return itemstack
 	end,
 })
 
@@ -159,9 +200,10 @@ core.register_craftitem("craftler_homestead:milk_bottle", {
 	on_use = function(itemstack, user)
 		if user and user.get_hp then
 			local hp = user:get_hp() or 0
-			if hp > 0 then user:set_hp(hp + 4) end
+			if hp > 0 then user:set_hp(math.min(20, hp + 4)) end
 		end
-		return itemstack:take_item(1)
+		itemstack:take_item(1)
+		return itemstack
 	end,
 })
 
@@ -179,22 +221,9 @@ core.register_craftitem("craftler_homestead:animal_feed", {
 -- Tool: gardener's trowel (right-click dirt/grass to till garden soil)
 -- ---------------------------------------------------------------------------
 
-core.register_tool("craftler_homestead:trowel", {
-	description = "Gardener's Trowel",
-	inventory_image = "hs_trowel.png",
-	stack_max = 1,
-	on_use = function(itemstack, user)
-		if user then
-			core.chat_send_player(user:get_player_name(),
-				"Right-click dirt or grass to till an irrigated planter bed.")
-		end
-		return itemstack
-	end,
-})
-
 --- Step a short ray from the player's eyes; return the first solid pos.
 local function raycast_node(user, max_dist)
-	if not user then return nil end
+	if not user or not user.get_pos or not user:get_pos() then return nil end
 	local eye = {x = user:get_pos().x, y = user:get_pos().y + 1.5,
 		z = user:get_pos().z}
 	local dir = user:get_look_dir()
@@ -212,14 +241,16 @@ end
 local TILLABLE = {
 	["craftler_core:dirt"] = true,
 	["craftler_core:grass"] = true,
+	["default:dirt"] = true,
+	["default:dirt_with_grass"] = true,
 }
 
---- Shared trowel behavior for the soil nodes we override.
-local function trowel_on_place(itemstack, placer, pointed_thing)
+local function trowel_till(itemstack, placer, pointed_thing)
 	if not itemstack or itemstack:get_name() ~= "craftler_homestead:trowel" then
-		return nil -- fall through to normal placement
+		return nil
 	end
-	local pos = (pointed_thing and pointed_thing.under)
+	local pos = (pointed_thing and pointed_thing.type == "node" and pointed_thing.under)
+		or (pointed_thing and pointed_thing.under)
 		or raycast_node(placer, 5)
 	if pos then
 		local node = core.get_node(pos)
@@ -232,17 +263,28 @@ local function trowel_on_place(itemstack, placer, pointed_thing)
 			return itemstack
 		end
 	end
-	return nil -- not tillable: let the engine fall back to normal use
+	if placer then
+		core.chat_send_player(placer:get_player_name(),
+			"Aim at dirt or grass and right-click to till an irrigated planter bed.")
+	end
+	return itemstack
 end
 
--- Override the starter soil nodes so the trowel tills them.
-for _, soil_node in ipairs({
-	"craftler_core:dirt", "craftler_core:grass", "default:dirt", "default:dirt_with_grass",
-}) do
-	if core.registered_nodes[soil_node] and core.override_item then
-		core.override_item(soil_node, {on_place = trowel_on_place})
-	end
-end
+core.register_tool("craftler_homestead:trowel", {
+	description = "Gardener's Trowel",
+	inventory_image = "hs_trowel.png",
+	stack_max = 1,
+	on_use = trowel_till,
+	on_place = trowel_till,
+})
+
+core.register_craft({
+	output = "craftler_homestead:trowel",
+	recipe = {
+		{"", "craftler_core:scrap"},
+		{"craftler_core:wood", ""},
+	},
+})
 
 -- ---------------------------------------------------------------------------
 -- Animal raising: right-click livestock for milk / fertilizer (+15 XP)
@@ -270,18 +312,19 @@ local function soothe_animal(self_obj, ent)
 	end
 end
 
-local function make_animal_handler()
+local function make_animal_handler(orig_rightclick)
 	return function(self_obj, clicker, itemstack)
 		if not clicker or not clicker.is_player or not clicker:is_player() then
 			return itemstack
 		end
 		local name = clicker:get_player_name()
 		local inv = clicker.get_inventory and clicker:get_inventory()
-		local held = (itemstack and itemstack.get_name and itemstack:get_name()) or ""
-
-		soothe_animal(nil, self_obj)
+		local stack = itemstack
+			or (clicker.get_wielded_item and clicker:get_wielded_item())
+		local held = (stack and stack.get_name and stack:get_name()) or ""
 
 		if held == "craftler_homestead:animal_feed" then
+			soothe_animal(nil, self_obj)
 			-- Feed the animal: it showers you with fertilizer.
 			if inv and inv.contains_item
 					and inv:contains_item("main", "craftler_homestead:animal_feed") then
@@ -290,22 +333,36 @@ local function make_animal_handler()
 				if craftler_rpg and craftler_rpg.add_xp then craftler_rpg.add_xp(name, 15) end
 				core.chat_send_player(name,
 					"The animal is delighted — you bag 1 fertilizer (+15 XP).")
-				return itemstack
+			elseif stack and stack.take_item then
+				stack:take_item(1)
+				if clicker.set_wielded_item then clicker:set_wielded_item(stack) end
+				if inv then inv:add_item("main", "craftler_homestead:fertilizer 1") end
+				if craftler_rpg and craftler_rpg.add_xp then craftler_rpg.add_xp(name, 15) end
+				core.chat_send_player(name,
+					"The animal is delighted — you bag 1 fertilizer (+15 XP).")
 			end
 			return itemstack
 		end
 
 		if held == "craftler_homestead:trowel" or held == "" then
-			-- Gentle empty-hand / trowel pat: milk the animal (cooldown 20s).
-			local now = core.get_game_time and core.get_game_time() or os.clock()
+			soothe_animal(nil, self_obj)
+			-- Gentle empty-hand / trowel pat: milk/collect from the animal (cooldown 20s).
+			local now = (core.get_us_time and (core.get_us_time() / 1e6))
+				or (core.get_game_time and core.get_game_time())
+				or os.time()
 			self_obj.hs_milk_at = self_obj.hs_milk_at or -1e9
 			if now - self_obj.hs_milk_at >= 20 then
 				self_obj.hs_milk_at = now
 				if inv then inv:add_item("main", "craftler_homestead:milk_bottle 1") end
 				if craftler_rpg and craftler_rpg.add_xp then craftler_rpg.add_xp(name, 15) end
 				core.chat_send_player(name,
-					"You milk your friend — 1 milk bottle (+15 XP).")
+					"You tend your friend — +1 fresh milk bottle (+15 XP).")
 			end
+			return itemstack
+		end
+
+		if orig_rightclick then
+			return orig_rightclick(self_obj, clicker)
 		end
 		return itemstack
 	end
@@ -314,9 +371,10 @@ end
 for _, mob in ipairs({
 	"mobs_animal:cow", "mobs_animal:sheep", "mobs_animal:chicken", "mobs_animal:bunny",
 }) do
-	local def = mobs and mobs.registered_entities and mobs.registered_entities[mob]
+	local def = core.registered_entities[mob]
+		or (mobs and mobs.registered_entities and mobs.registered_entities[mob])
 	if def then
-		def.on_rightclick = make_animal_handler()
+		def.on_rightclick = make_animal_handler(def.on_rightclick)
 	end
 end
 

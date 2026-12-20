@@ -4,16 +4,16 @@
 # Uses Flatpak Luanti (org.luanti.luanti). Run with: ./install-relicbound-linux.sh
 #
 # - Installs org.luanti.luanti via flatpak if missing.
-# - Pulls the latest craftler main.zip into ~/.var/app/org.luanti.luanti/
-#   .minetest/games/craftler (replacing any old copy).
+# - Pulls the latest Relicbound main.zip into ~/.var/app/org.luanti.luanti/
+#   .minetest/games/relicbound (replacing any old copy).
 # - Sets the flatpak filesystem override so the game dir is visible, then
-#   launches flatpak run org.luanti.luanti with the game selected.
+#   launches flatpak run org.luanti.luanti with Relicbound selected.
 # ===========================================================================
 set -e
 
 APP_ID="org.luanti.luanti"
-GAME_ID="craftler"
-REPO_ZIP_URL="https://github.com/paridoth/craftler/archive/refs/heads/main.zip"
+GAME_ID="relicbound"
+REPO_ZIP_URL="https://github.com/paridoth/relicbound/archive/refs/heads/main.zip"
 MINETEST_DIR="$HOME/.var/app/$APP_ID/.minetest"
 GAMES_DIR="$MINETEST_DIR/games"
 GAME_DIR="$GAMES_DIR/$GAME_ID"
@@ -30,7 +30,7 @@ if ! flatpak info "$APP_ID" >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------------------
-# 2) Relicbound game — fetch latest main.zip and replace games/craftler.
+# 2) Relicbound game — fetch latest main.zip and replace games/relicbound.
 # ---------------------------------------------------------------------------
 echo "Installing latest Relicbound game (main branch)..."
 mkdir -p "$GAMES_DIR"

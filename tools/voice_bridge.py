@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Craftler Voice Bridge — local TTS/STT bridge for craftler_npc.
+"""Relicbound Voice Bridge — local TTS/STT bridge for craftler_npc.
 
 Listens on 127.0.0.1:8765 and exposes:
 

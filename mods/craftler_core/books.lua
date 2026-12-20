@@ -7,64 +7,82 @@ local book_views = {} -- player name -> {book = "guide"|"lore", page = string|ni
 
 local GUIDE_CHAPTERS = {
 	{
-		title = "1) Basics & Safe Zone",
-		text = [[
+		title = "1) Sanctuary Estate & Safe Zone",
+		text = [[Welcome to Relicbound!
 
-Welcome to the post-collapse frontier!
+== The Sanctuary Estate ==
+Every world begins inside your walled 43x43 Sanctuary Estate — a safe zone where monsters cannot harm you.
+Inside the estate you will find:
+• Grand 2-Story Manor, Library, Wardrobe Wall (/wardrobe), & Auto-Stash Vault (/stash)
+• LLM-powered Estate Staff (Alaric the Butler, Barnaby the Rancher, Lyra the Architect, & the Design Scribe)
+• Irrigated Herb Gardens, Livestock Paddock, & Monster Rancher Conservatory
+• Sanctuary Architect Table (/mansion_build) to snap-build Sims-style mansion wings
+• Frontier Barrier Gate at the south archway — step through to warp 120 blocks into the dangerous Wilderness Frontier, and use /sanctuary anytime to return home!
 
-== Sanctuary Mansion ==
-The Sanctuary Mansion is your safe zone: monsters cannot harm you inside its grounds.
-Restock, plan and gather yourself there before pushing into the wilds.
-Find one with /spawn_sanctuary if you are lost.
-You start ready to explore — no tree-punching required.
-The world's designers read every entry.]],
+Have an idea while playing? Right-click the Design Scribe or run /idea <your note>.]],
 	},
 	{
-		title = "2) Combat & RPG",
-		text = [[
-Level up to grow stronger; your level and total XP follow you across the world.
-Mix schools to suit your hunting style.
-Better gear means deeper hunts — fight things above your level for a chance at prestige drops.]],
-	},
-	{
-		title = "3) Tech, Magic & Travel",
-		text = [[
-Fuel-hungry, but nothing outruns a well-oiled hoverbike on flats.
-Limited flight for those who walk the Arcane path.
-Tune a Rift Tuner to open passages to other dimensions — new biomes, new loot, new danger.]],
-	},
-	{
-		title = "4) Co-op & Ghost Mode",
-		text = [[
+		title = "2) Combat, Scarce Relics & Gravestones",
+		text = [[== Diablo-Style RPG & Scarce-Charge Loot ==
+Open your inventory (I) to view Character, Chronicle, Factions, and Quests tabs.
+• Invest stat points into Might (melee & HP), Tech (ranged & gadgets), and Arcane (spells & wards).
+• Cast active skills with /cast cleave | turret | nova | ward.
+• Socket runes into your wielded weapon with /socket (Flame, Frost, Volt, Aether Core).
+• Scarce Charges: Common workhorse weapons last ~120 uses; Legendary relics unleash massive power for ~18 charges before shattering! Keep workhorse gear handy and save relics for bosses.
 
-Monsters pass right through you; your nametag gains a [Ghost] prefix so friends know you are in builder mode.
-Never hunt alone if you can help it.
-Beacons mark safe havens on your wayfinder and draw NPC settlers to your cause.]],
+== Wilderness Death & Gravestones ==
+If you fall outside the Sanctuary, an Adventurer Gravestone rises at your death site holding your gear (books & wayfinder stay with you). You respawn safely at the Sanctuary — trek back and right-click your gravestone to recover everything!]],
+	},
+	{
+		title = "3) Tech x Magic, Dimensions & Mini-Games",
+		text = [[== Asymmetric Tech & Magic ==
+• Flight: Craft a Scrap Jetpack (scales with Tech) or Tome of Aether Flight (scales with Arcane).
+• Mounts: Ride a Hoverbike or soar on an Aether Steed (/give_travel for testing).
+• Cross-Synergies: Build a Tech Bench or Arcane Altar to craft Overclocked Spellblades, Arcane Railguns, Magitech Wings, and Stasis Turrets.
+
+== Bizarre Dimensions ==
+Use your Dimensional Rift Tuner (or /dim backrooms | void | chaos | overworld) to open portals or rift-jump into the Liminal Backrooms, low-gravity Monolith Void, or seed-randomized Material Chaos.
+
+== Sanctuary Homestead, Ranch & Tycoon ==
+• Till soil with a Gardener's Trowel, grow Aether Herbs, and feed/milk livestock (/give_homestead).
+• Hatch & evolve combat companions at the Monster Rancher Shrine (/give_ranch).
+• Upgrade passive Workshop Extractors and run the 14-platform Sky Obby (/spawn_obby).]],
+	},
+	{
+		title = "4) Co-op, Ghost Mode, Factions & Pets",
+		text = [[== Co-op & Ghost Builder Mode ==
+• Hunting near co-op allies grants +25% bonus XP and shared loot rolls.
+• Want to decorate, explore, or hang out with friends stress-free? Toggle /ghost for invulnerable Ghost Builder Mode (free Mansion Wing building, floaty jump physics, and [Ghost] nametag).
+
+== Factions, Village Adoption & Talking Pets ==
+• Four world factions shift between War and Alliance over time. Adopt procedural wasteland villages at their Settlement Beacon to become Hero Patron (+rep & periodic tribute) and defend against raider waves!
+• Summon talking dogs, cats, birds, frogs, and snakes with a Pet Whistle or /spawn_pet <species>.
+• Toggle fullbright dark vision anytime with /nv (or /nightvision).]],
 	},
 }
 
 -- Menu / page rendering --------------------------------------------------------------
 
 local function guide_menu_formspec()
-	return "formspec_version[3]size[8,7]"
-		.. "label[0.4,0.2,Explorer's Field Guide — choose a chapter:]"
+	return "formspec_version[3]size[8,6]"
+		.. "label[0.4,0.4;Relicbound Field Guide — choose a chapter:]"
 		.. "button[0.5,1.0;7,0.9;ch1;" .. core.formspec_escape(GUIDE_CHAPTERS[1].title) .. "]"
-		.. "button[0.5,2.0;7,0.9;ch2;" .. core.formspec_escape(GUIDE_CHAPTERS[2].title) .. "]"
-		.. "button[0.5,3.0;7,0.9;ch3;" .. core.formspec_escape(GUIDE_CHAPTERS[3].title) .. "]"
-		.. "button[0.5,4.0;7,0.9;ch4;" .. core.formspec_escape(GUIDE_CHAPTERS[4].title) .. "]"
+		.. "button[0.5,2.1;7,0.9;ch2;" .. core.formspec_escape(GUIDE_CHAPTERS[2].title) .. "]"
+		.. "button[0.5,3.2;7,0.9;ch3;" .. core.formspec_escape(GUIDE_CHAPTERS[3].title) .. "]"
+		.. "button[0.5,4.3;7,0.9;ch4;" .. core.formspec_escape(GUIDE_CHAPTERS[4].title) .. "]"
 end
 
 local function lore_menu_formspec()
-	return "formspec_version[3]size[8,4]"
-		.. "label[0.4,0.2,World Chronicle Tome — choose a chapter:]"
-		.. "button[0.5,1.0;7,0.9;chronicle;The World's Chronicle]"
+	return "formspec_version[3]size[8,3]"
+		.. "label[0.4,0.4;World Chronicle Tome — choose a chapter:]"
+		.. "button[0.5,1.1;7,0.9;chronicle;The World's Chronicle]"
 end
 
 local function page_formspec(title, body)
-	return "formspec_version[3]size[9,8]"
-		.. "label[0.4,0.2," .. core.formspec_escape(title) .. "]"
-		.. "textarea[0.3,0.7;8.5,6.8;;" .. core.formspec_escape(body) .. ";]"
-		.. "button[3.2,7.1;2.5,0.8;back;Back]"
+	return "formspec_version[3]size[9,8.2]"
+		.. "label[0.4,0.35;" .. core.formspec_escape(title) .. "]"
+		.. "textarea[0.3,0.75;8.4,6.2;;;" .. core.formspec_escape(body) .. "]"
+		.. "button[3.25,7.2;2.5,0.8;back;Back]"
 end
 
 local function build_chronicle_page()
@@ -82,24 +100,47 @@ local function build_chronicle_page()
 				lines[#lines + 1] = tostring(w.cataclysm.summary or "")
 				lines[#lines + 1] = ""
 			end
+			if w.epochs and #w.epochs > 0 then
+				lines[#lines + 1] = "== Historical Epochs =="
+				for _, ep in ipairs(w.epochs) do
+					lines[#lines + 1] = ("• Years %s–%s: %s — %s"):format(
+						tostring(ep.start_year or "?"),
+						tostring(ep.end_year or "?"),
+						tostring(ep.name or "?"),
+						tostring(ep.theme or ""))
+				end
+				lines[#lines + 1] = ""
+			end
 			lines[#lines + 1] = "== Factions =="
 			for _, fac in ipairs(w.factions or {}) do
-				lines[#lines + 1] = ("• %s — %s (led by %s)")
-					:format(tostring(fac.name or "?"), tostring(fac.ideology or ""),
+				lines[#lines + 1] = ("• %s [%s] — %s (led by %s)")
+					:format(tostring(fac.name or "?"),
+						tostring(fac.archetype or "Faction"),
+						tostring(fac.ideology or ""),
 						tostring(fac.leader or "?"))
 			end
 			lines[#lines + 1] = ""
 			lines[#lines + 1] = "== Timeline =="
 			for _, ev in ipairs(w.events or {}) do
 				lines[#lines + 1] = ("Year %s — %s"):format(
-					tostring(ev.year or "?"), tostring(ev.title or ""))
-				lines[#lines + 1] = "   " .. tostring(ev.text or "")
+					tostring(ev.year or ev.date or "?"), tostring(ev.title or ""))
+				lines[#lines + 1] = "   " .. tostring(ev.text or ev.body or "")
 			end
 			lines[#lines + 1] = ""
 			lines[#lines + 1] = "== Lost Relics =="
 			for _, rel in ipairs(w.relics or {}) do
 				lines[#lines + 1] = ("• %s (origin: %s)"):format(
 					tostring(rel.name or "?"), tostring(rel.origin_faction or "?"))
+			end
+			if w.secrets and #w.secrets > 0 then
+				lines[#lines + 1] = ""
+				lines[#lines + 1] = "== Rumored Secrets & Legends =="
+				for _, sec in ipairs(w.secrets) do
+					lines[#lines + 1] = ("• %s (%s): %s"):format(
+						tostring(sec.secret or "?"),
+						tostring(sec.site or "unknown site"),
+						tostring(sec.hint or ""))
+				end
 			end
 		else
 			lines[#lines + 1] = "The chronicle is unreadable in this age."

@@ -6,19 +6,19 @@ rem Root: %LOCALAPPDATA%\Relicbound
 rem ===========================================================================
 setlocal
 
-set "CRAFTLER_ROOT=%LOCALAPPDATA%\Relicbound"
-set "LUANTI_DIR=%CRAFTLER_ROOT%\luanti"
+set "RELICBOUND_ROOT=%LOCALAPPDATA%\Relicbound"
+set "LUANTI_DIR=%RELICBOUND_ROOT%\luanti"
 set "LUANTI_EXE=%LUANTI_DIR%\bin\luanti.exe"
-set "GAMES_DIR=%CRAFTLER_ROOT%\games"
-set "GAME_DIR=%GAMES_DIR%\craftler"
+set "GAMES_DIR=%RELICBOUND_ROOT%\games"
+set "GAME_DIR=%GAMES_DIR%\relicbound"
 
 echo.
 echo === Relicbound launcher ===================================================================
-echo Install root: %CRAFTLER_ROOT%
+echo Install root: %RELICBOUND_ROOT%
 echo.
 
-if not exist "%CRAFTLER_ROOT%" mkdir "%CRAFTLER_ROOT%"
-if not exist "%GAMES_DIR%"   mkdir "%GAMES_DIR%"
+if not exist "%RELICBOUND_ROOT%" mkdir "%RELICBOUND_ROOT%"
+if not exist "%GAMES_DIR%"       mkdir "%GAMES_DIR%"
 
 rem ---------------------------------------------------------------------------
 rem 1) Luanti engine — install if missing (latest win64 release from GitHub)
@@ -30,7 +30,7 @@ echo [1/2] Luanti not found - downloading latest stable win64 release...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop';" ^
   "$ProgressPreference='SilentlyContinue';" ^
-  "$root='%CRAFTLER_ROOT%';" ^
+  "$root='%RELICBOUND_ROOT%';" ^
   "$rel=Invoke-RestMethod 'https://api.github.com/repos/luanti-org/luanti/releases/latest' -Headers @{'User-Agent'='Relicbound-Installer'};" ^
   "$asset=$rel.assets | Where-Object { $_.name -match 'win64.*\.zip$' } | Select-Object -First 1;" ^
   "if (-not $asset) { Write-Host 'No win64 zip asset found in latest release.'; exit 1 };" ^
@@ -43,6 +43,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$inner=Get-ChildItem $dst | Select-Object -First 1;" ^
   "$final=Join-Path $root 'luanti';" ^
   "if (Test-Path $final) { Remove-Item $final -Recurse -Force };" ^
+  "New-Item -ItemType Directory -Force -Path $final | Out-Null;" ^
   "Move-Item (Join-Path $inner.FullName '*') $final;" ^
   "Remove-Item $dst,$zip -Recurse -Force;" ^
   "Write-Host 'Luanti installed to' $final;"
@@ -56,7 +57,7 @@ if not exist "%LUANTI_EXE%" (
 
 :install_game
 rem ---------------------------------------------------------------------------
-rem 2) Craftler game — fetch main.zip from GitHub, replace games\craftler
+rem 2) Relicbound game — fetch main.zip from GitHub, replace games\relicbound
 rem ---------------------------------------------------------------------------
 echo [2/2] Installing latest Relicbound game (main branch)...
 
@@ -64,12 +65,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop';" ^
   "$ProgressPreference='SilentlyContinue';" ^
   "$games='%GAMES_DIR%';" ^
-  "$tmp=Join-Path $env:TEMP 'craftler_main.zip';" ^
-  "$stage=Join-Path $env:TEMP ('craftler_stage_' + [Guid]::NewGuid());" ^
-  "Invoke-WebRequest 'https://github.com/paridoth/craftler/archive/refs/heads/main.zip' -OutFile $tmp;" ^
+  "$tmp=Join-Path $env:TEMP 'relicbound_main.zip';" ^
+  "$stage=Join-Path $env:TEMP ('relicbound_stage_' + [Guid]::NewGuid());" ^
+  "Invoke-WebRequest 'https://github.com/paridoth/relicbound/archive/refs/heads/main.zip' -OutFile $tmp;" ^
   "Expand-Archive -Path $tmp -DestinationPath $stage -Force;" ^
   "$src=Get-ChildItem $stage | Select-Object -First 1 | ForEach-Object { $_.FullName };" ^
-  "$dst=Join-Path $games 'craftler';" ^
+  "$dst=Join-Path $games 'relicbound';" ^
   "if (Test-Path $dst) { Remove-Item $dst -Recurse -Force };" ^
   "Move-Item $src $dst;" ^
   "Remove-Item $stage,$tmp -Recurse -Force;" ^
@@ -83,8 +84,8 @@ if not exist "%GAME_DIR%\game.conf" (
 )
 
 rem ---------------------------------------------------------------------------
-rem 3) Launch Luanti with the Relicbound (craftler) game selected
+rem 3) Launch Luanti with the Relicbound game selected
 rem ---------------------------------------------------------------------------
 echo Starting Luanti...
-start "" "%LUANTI_EXE%" --gameid craftler --gamesdir "%GAMES_DIR%"
+start "" "%LUANTI_EXE%" --gameid relicbound --gamesdir "%GAMES_DIR%"
 exit /b 0

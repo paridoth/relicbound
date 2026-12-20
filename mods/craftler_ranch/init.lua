@@ -41,6 +41,18 @@ local function level_for_xp(xp)
 	return level
 end
 
+local function cube_tex(tex)
+	return {tex, tex, tex, tex, tex, tex}
+end
+
+local function shrine_meta(pos, node)
+	if core.get_meta then
+		local m = core.get_meta(pos)
+		if m then return m end
+	end
+	return node and node.metadata or nil
+end
+
 -- ---------------------------------------------------------------------------
 -- Items & the /give_ranch command
 -- ---------------------------------------------------------------------------
@@ -109,16 +121,16 @@ local function formspec_for(c)
 		for i, key in ipairs(SPECIES_ORDER) do
 			local col = (i - 1) % 2
 			local row = math.floor((i - 1) / 2)
-			fs = fs .. ("button[%d,%s;3.4,0.9;hatch_%s;%s]\n")
+			fs = fs .. ("button[%.1f,%.1f;3.4,0.9;hatch_%s;%s]\n")
 				:format(0.4 + col * 3.7, 3.4 + row * 1.1, key, SPECIES[key].label)
 		end
 		return fs
 	end
 	local sp = SPECIES[c.species]
 	local fs = "size[8,6.6]"
-		.. ("label[0.4,0.3;%s]\n"):format(sp.label)
+		.. ("label[0.4,0.3;%s]\n"):format(core.formspec_escape(sp.label))
 		.. ("label[0.4,1.1;%s — Lv %d (%s)]\n")
-			:format(c.name, c.level, sp.label)
+			:format(core.formspec_escape(c.name), c.level, core.formspec_escape(sp.label))
 		.. ("label[0.4,1.7;Power +%d · HP +%d · Speed +%.1f]\n")
 			:format(c.power, c.hp_bonus, 1.0 + c.speed_bonus * 0.1)
 		.. "button[0.4,2.5;3.4,0.9;train_power;Train +Power (3 scrap)]\n"
@@ -126,14 +138,16 @@ local function formspec_for(c)
 		.. "button[0.4,3.6;3.4,0.9;train_speed;Train +Speed (3 scrap)]\n"
 		.. "button[4.1,3.6;3.4,0.9;summon;Summon!]\n"
 		.. "button[0.4,4.7;3.4,0.9;rename;Rename]\n"
-		.. ("field[4.1,5.6;3.6,0.8;mon_name;New name;%s]"):format(c.name)
+		.. ("field[4.1,5.6;3.6,0.8;mon_name;New name;%s]")
+			:format(core.formspec_escape(c.name))
 	return fs
 end
 
 local function open_shrine_ui(pos, clicker)
 	local node = core.get_node_or_nil(pos)
 	if not node or node.name ~= SHRINE_NODE then return end
-	local meta = node.metadata or {}
+	local meta = shrine_meta(pos, node)
+	if not meta then return end
 	local c = read_companion(meta)
 	local player_name = clicker:get_player_name()
 	ui_open_at[player_name] = {x = pos.x, y = pos.y, z = pos.z}
@@ -145,7 +159,6 @@ core.register_node("craftler_ranch:shrine", {
 	tiles = {"ranch_shrine.png"},
 	light_source = 7,
 	groups = {cracky = 2, oddly_breakable_by_hand = 1},
-	sounds = core.sound and core.sound.default_node_sound or nil,
 	on_rightclick = function(pos, _, clicker)
 		if not clicker or not clicker.get_player_name then return end
 		open_shrine_ui(pos, clicker)
@@ -154,10 +167,22 @@ core.register_node("craftler_ranch:shrine", {
 		if not fields then return end
 		local node = core.get_node_or_nil(pos)
 		if not node or node.name ~= SHRINE_NODE then return end
-		local meta = node.metadata
+		local meta = shrine_meta(pos, node)
 		if not meta then return end
 		ranch.handle_shrine_fields(meta, pos, fields, clicker)
 	end,
+})
+
+core.register_craft({
+	output = "craftler_ranch:shrine",
+	recipe = {
+		{"craftler_structures:stone_brick", "craftler_structures:glow_core",
+			"craftler_structures:stone_brick"},
+		{"craftler_structures:stone_brick", "craftler_core:rad_crystal",
+			"craftler_structures:stone_brick"},
+		{"craftler_structures:stone_brick", "craftler_structures:stone_brick",
+			"craftler_structures:stone_brick"},
+	},
 })
 
 -- Shrine action handlers (also exposed for tests). ---------------------------
@@ -219,6 +244,12 @@ function ranch.handle_shrine_fields(meta, pos, fields, clicker)
 		write_companion(meta, c)
 	end
 
+	if fields.rename then
+		core.show_formspec(clicker:get_player_name(), FORMSPEC_NAME,
+			formspec_for(c))
+		return
+	end
+
 	for _, action in ipairs({"train_power", "train_hp", "train_speed"}) do
 		if fields[action] then
 			local stat = action == "train_power" and "power"
@@ -263,12 +294,21 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 	local name = player:get_player_name()
 	local entry = ui_open_at[name]
 	if not entry then return end
-	-- Node-level on_receive_fields handles most actions; this fallback
-	-- covers shrine nodes without meta plumbing in some engines.
-	local node = core.get_node_or_nil(entry)
-	if node and node.name == SHRINE_NODE and fields.quit then
+	if fields.quit then
 		ui_open_at[name] = nil
+		return
 	end
+	local node = core.get_node_or_nil(entry)
+	if node and node.name == SHRINE_NODE then
+		local meta = shrine_meta(entry, node)
+		if meta then
+			ranch.handle_shrine_fields(meta, entry, fields, player)
+		end
+	end
+end)
+
+core.register_on_leaveplayer(function(player)
+	ui_open_at[player:get_player_name()] = nil
 end)
 
 -- ---------------------------------------------------------------------------
@@ -301,8 +341,8 @@ local function update_appearance(self)
 		if self.level >= lvl then scale = scale + 0.25 end
 	end
 	self.object:set_properties({
-		textures = {sp.texture},
-		visual_size = {x = scale, y = scale},
+		textures = cube_tex(sp.texture),
+		visual_size = {x = scale, y = scale, z = scale},
 		nametag = ("%s Lv%d"):format(self.name, self.level),
 		hp_max = sp.hp + self.hp_bonus * 4 + self.power,
 	})
@@ -323,10 +363,28 @@ local function step_towards(self, target_pos, speed, dtime)
 	}, true)
 end
 
+local function apply_companion_gravity(self, dtime)
+	local obj = self.object
+	local pos = obj and obj:get_pos()
+	if not pos then return end
+	self._vy = (self._vy or 0) + 9.81 * dtime
+	local below = core.get_node_or_nil({
+		x = math.floor(pos.x + 0.5),
+		y = math.floor(pos.y) - 1,
+		z = math.floor(pos.z + 0.5),
+	})
+	if below and not below.name:find("air") and not below.name:find("water") then
+		self._vy = 0
+	end
+	if self._vy > 0 then
+		obj:move_to({x = pos.x, y = pos.y - self._vy * dtime, z = pos.z}, true)
+	end
+end
+
 core.register_entity("craftler_ranch:companion", {
 	initial_properties = {
 		visual = "cube",
-		textures = {"ranch_bot.png"},
+		textures = cube_tex("ranch_bot.png"),
 		hp_max = 24,
 		physical = false, -- gravity handled manually in on_step
 		collisionbox = {-0.3, -0.1, -0.3, 0.3, 0.5, 0.3},
@@ -356,25 +414,27 @@ core.register_entity("craftler_ranch:companion", {
 
 	on_step = function(self, dtime)
 		if not self.object then return end
+		apply_companion_gravity(self, dtime)
 		local pos = self.object:get_pos()
 		if not pos then return end
 		self._atk_cd = math.max(0, (self._atk_cd or 0) - dtime)
 
 		-- Fight nearby hostiles first.
-		if core.get_objects_in_range then
-			local ok, objs = pcall(function()
-				return core.get_objects_in_range(pos, 10)
-			end)
+		local finder = core.get_objects_inside_radius or core.get_objects_in_range
+		if finder then
+			local ok, objs = pcall(finder, pos, 10)
 			if ok and objs then
 				for _, obj in ipairs(objs) do
+					local ent = obj.get_luaentity and obj:get_luaentity()
+					local ename = (ent and ent.name) or obj.name
 					if self._atk_cd <= 0 and obj ~= self.object
-							and obj.name and is_hostile(obj.name) then
+							and type(ename) == "string" and is_hostile(ename) then
 						local opos = obj:get_pos()
 						if opos and vector.distance(pos, opos) <= 10 then
 							step_towards(self, opos,
 								2.5 + self.speed_bonus * 0.3, dtime)
 							pcall(function()
-								self.object:punch(obj, 1.0, {
+								obj:punch(self.object, 1.0, {
 									full_punch_interval = 1.0,
 									max_drop_level = 0,
 									damage_groups = {fleshy = 2 + self.power * 2},

@@ -7,12 +7,24 @@ local Cities = dofile(core.get_modpath(modname) .. "/cities.lua")
 
 local storage = core.get_mod_storage()
 
+craftler_structures = rawget(_G, "craftler_structures") or {}
+
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor(s)
+end
+
 core.log("action", "craftler_structures loaded from "
 	.. core.get_modpath(modname))
 
 -- Landmark tracking ----------------------------------------------------------
 
 local MAX_LANDMARKS = 100
+
+function craftler_structures.get_landmarks()
+	local list = core.deserialize(storage:get_string("landmarks") or "")
+	return type(list) == "table" and list or {}
+end
 
 -- Append {kind, x, y, z} to the persisted landmark list (oldest entries
 -- fall off beyond MAX_LANDMARKS). `pos` may be nil, then base is used.
@@ -103,7 +115,6 @@ core.register_node("craftler_structures:lantern", {
 core.register_node("craftler_structures:bookshelf", {
 	description = "Bookshelf",
 	tiles = {"craftler_bookshelf.png"},
-	drops = {"craftler_bookshelf.png"},
 	groups = {snappy = 3, choppy = 3, oddly_breakable_by_hand = 3,
 		flammable = 2, wood = 1},
 })
@@ -136,14 +147,15 @@ core.register_node("craftler_structures:rusted_pillar", {
 core.register_node("craftler_structures:console", {
 	description = "Salvaged Console Terminal",
 	tiles = {"craftler_console.png"},
-	height = 24 / 64,
-	sellection_box = false,
-	light_source = 8,
+	drawtype = "nodebox",
+	paramtype = "light",
 	paramtype2 = "facedir",
-	paramtype = "wallmounted",
-	node_box = {type = "wallmounted", top_y = 0.5, bottom_y = -0.49},
-	groups = {cracky = 2, oddly_breakable_by_hand = 2,
-		attached_node = 1},
+	light_source = 8,
+	node_box = {
+		type = "fixed",
+		fixed = {-0.45, -0.5, -0.35, 0.45, 0.25, 0.45},
+	},
+	groups = {cracky = 2, oddly_breakable_by_hand = 2},
 })
 
 core.register_node("craftler_structures:crate", {
@@ -151,7 +163,7 @@ core.register_node("craftler_structures:crate", {
 	tiles = {"craftler_crate.png"},
 	groups = {choppy = 2, flammable = 2, oddly_breakable_by_hand = 2},
 	-- Right-click to salvage contents instead of breaking it.
-	on_rightclick = function(pos, node, clicker)
+	on_rightclick = function(pos, _node, clicker)
 		local inv = clicker:get_inventory()
 		if not inv then return end
 
@@ -163,12 +175,12 @@ core.register_node("craftler_structures:crate", {
 		}
 		local scrap_count = math.random(3, 6)
 		local block_count = math.random(4, 8)
-		local leftover = inv:add_item("main",
+		local left1 = inv:add_item("main",
 			{name = "craftler_core:scrap", count = scrap_count})
-		leftover = inv:add_item("main", {
+		local left2 = inv:add_item("main", {
 			name = block_names[math.random(#block_names)],
 			count = block_count,
-		}) or leftover
+		})
 
 		-- Salvaging is worth +25 XP if the RPG mod is loaded.
 		if craftler_rpg and craftler_rpg.add_xp then
@@ -178,9 +190,11 @@ core.register_node("craftler_structures:crate", {
 		core.chat_send_player(clicker:get_player_name(),
 			("Salvaged %d scrap and %d blocks from the crate!")
 			:format(scrap_count, block_count))
-		if leftover then
-			-- Overflow goes back on the ground at the crate position.
-			core.add_item(pos, leftover)
+		if left1 and left1.is_empty and not left1:is_empty() then
+			core.add_item(pos, left1)
+		end
+		if left2 and left2.is_empty and not left2:is_empty() then
+			core.add_item(pos, left2)
 		end
 		core.set_node(pos, {name = "air"})
 	end,
@@ -195,7 +209,7 @@ core.register_node("craftler_structures:sealed_door", {
 	sound_breaks = "default_dig_cracky",
 	groups = {cracky = 1, metal = 2, door = 1,
 		oddly_breakable_by_hand = 0},
-	on_rightclick = function(pos, node, clicker)
+	on_rightclick = function(pos, _node, clicker)
 		-- Take one keycard: wielded first, then from the inventory.
 		local consumed = false
 		local wielded = clicker:get_wielded_item()
@@ -206,10 +220,9 @@ core.register_node("craftler_structures:sealed_door", {
 			consumed = true
 		else
 			local inv = clicker:get_inventory()
-			if inv then
-				local leftover = inv:remove_item("main",
-					{name = "craftler_rpg:vault_keycard", count = 1})
-				consumed = (not leftover) or leftover:is_empty()
+			if inv and inv:contains_item("main", "craftler_rpg:vault_keycard 1") then
+				local removed = inv:remove_item("main", "craftler_rpg:vault_keycard 1")
+				consumed = removed and (not removed.is_empty or not removed:is_empty())
 			end
 		end
 		if not consumed then
@@ -229,19 +242,19 @@ core.register_node("craftler_structures:sealed_door", {
 		local ahead = {
 			x = pos.x + math.floor(-math.sin(dir) + 0.5),
 			y = pos.y,
-			z = pos.z + math.floor(-math.cos(dir) + 0.5),
+			z = pos.z + math.floor(math.cos(dir) + 0.5),
 		}
 		if core.registered_nodes["craftler_rpg:loot_crate"] then
 			local node_ahead = core.get_node_or_nil(ahead)
 			local def_ahead = node_ahead
 				and core.registered_nodes[node_ahead.name]
 			if not (def_ahead and def_ahead.walkable) then
-				core.set_node(ahead, {name = "craftler_rpg:loot_crate"})
+				core.set_node(ahead, {name = "craftler_rpg:loot_crate", param2 = 3})
 			else
-				core.add_item(pos, core.ItemStack("craftler_rpg:loot_crate")) -- luacheck: ignore
+				core.set_node(pos, {name = "craftler_rpg:loot_crate", param2 = 3})
 			end
-		else
-			core.add_item(pos, core.ItemStack("craftler_rpg:loot_crate")) -- luacheck: ignore
+		elseif core.registered_items["craftler_rpg:loot_crate"] then
+			core.add_item(pos, make_stack("craftler_rpg:loot_crate"))
 		end
 
 		if craftler_rpg and craftler_rpg.add_xp then
@@ -276,6 +289,8 @@ core.register_on_generated(function(minp, maxp, blockseed)
 
 	local cx = math.floor((minp.x + maxp.x) / 2)
 	local cz = math.floor((minp.z + maxp.z) / 2)
+	-- Keep the Sanctuary Estate plot around (0, 0) clear of random surface ruins.
+	if math.abs(cx) < 52 and math.abs(cz) < 52 and minp.y > -5 then return end
 	local sy = Structures.surface_y(ctx, cx, cz)
 
 	-- Rare handcrafted city (Scrapheap Citadel) on flat-ish surface chunks.
@@ -570,7 +585,21 @@ local function build_showcase(center_pos, include_cities)
 		Structures.fill(ctx, x, y, sz, x, y, sz, "air")
 	end
 
+	-- Full Showcase World campus: build handcrafted cities BEFORE writing VM!
+	if include_cities then
+		local citadel_at = Cities.scrapheap_citadel(ctx,
+			{x = tx + 28, y = sy, z = tz})
+		record_landmark("citadel", citadel_at)
+		local obs_at = Cities.sunken_observatory(ctx,
+			{x = tx - 24, y = sy, z = tz + 24})
+		record_landmark("observatory", obs_at)
+		local barrow_at = Cities.sky_barrow(ctx,
+			{x = tx, y = sy, z = tz - 26})
+		record_landmark("barrow", barrow_at)
+	end
+
 	vm:set_data(ctx.data)
+	vm:calc_lighting()
 	vm:write_to_map(true)
 
 	-- Inhabitants: structure dwellers plus two extra villagers strolling
@@ -620,18 +649,8 @@ local function build_showcase(center_pos, include_cities)
 		end
 	end)
 
-	-- Full Showcase World campus: handcrafted cities around the plaza.
+	-- Full Showcase World campus: extra benches, beacons, crates & perimeter spawns.
 	if include_cities then
-		local citadel_at = Cities.scrapheap_citadel(ctx,
-			{x = tx + 28, y = sy, z = tz})
-		record_landmark("citadel", citadel_at)
-		local obs_at = Cities.sunken_observatory(ctx,
-			{x = tx - 24, y = sy, z = tz + 24})
-		record_landmark("observatory", obs_at)
-		local barrow_at = Cities.sky_barrow(ctx,
-			{x = tx, y = sy, z = tz - 26})
-		record_landmark("barrow", barrow_at)
-
 		-- Crafting + settlement gear on the plaza, once blocks land.
 		core.after(0.55, function()
 			if core.registered_nodes["craftler_rpg:tech_bench"] then

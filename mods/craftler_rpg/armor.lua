@@ -8,6 +8,11 @@ local rpg = craftler_rpg
 
 local SLOTS = {"head", "chest", "boots"}
 
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor(s)
+end
+
 -- Base armor per piece; each tier stays inside its advertised range:
 -- scrap 4..8, vault 8..14 (+Tech bonus), rune 10..16 (+Arcane bonus).
 local ARMOR_DEFS = {
@@ -34,20 +39,49 @@ local ARMOR_DEFS = {
 }
 
 -- ---------------------------------------------------------------------------
--- Detached equipment inventories (persist across sessions)
+-- Per-player equipment persistence (stored directly in player meta)
 -- ---------------------------------------------------------------------------
 
----Return (creating if needed) the detached inventory holding this player's
----equipped armor. Each slot list is exactly one ItemStack.
-local function get_equip_inv(player)
-	local inv = core.get_detached_inventory(
-		"craftler_rpg_equip_" .. player:get_player_name())
-	for _, slot in ipairs(SLOTS) do
-		if inv:get_size(slot) < 1 then
-			inv:set_size(slot, 1)
-		end
+local function slot_meta_key(slot)
+	return "rpg_eq_" .. slot
+end
+
+local function get_slot_stack(player, slot)
+	local raw = player:get_meta():get_string(slot_meta_key(slot))
+	if not raw or raw == "" then return nil end
+	local stack = make_stack(raw)
+	if not stack or (stack.is_empty and stack:is_empty()) or stack:get_name() == "" then
+		return nil
 	end
-	return inv
+	return stack
+end
+
+local function set_slot_stack(player, slot, stack)
+	if not stack or (stack.is_empty and stack:is_empty()) or stack == "" then
+		player:get_meta():set_string(slot_meta_key(slot), "")
+		return
+	end
+	if type(stack) == "string" then
+		player:get_meta():set_string(slot_meta_key(slot), stack)
+		return
+	end
+	local str = stack.to_string and stack:to_string() or stack:get_name()
+	player:get_meta():set_string(slot_meta_key(slot), str)
+end
+
+---Return a lightweight equipment accessor compatible with get_equipped/tests.
+local function get_equip_inv(player)
+	return {
+		get_size = function() return 1 end,
+		set_size = function() return true end,
+		get_stack = function(_, slot)
+			return get_slot_stack(player, slot) or make_stack("")
+		end,
+		set_stack = function(_, slot, idx_or_stack, maybe_stack)
+			local st = maybe_stack ~= nil and maybe_stack or idx_or_stack
+			set_slot_stack(player, slot, st)
+		end,
+	}
 end
 
 rpg.get_equip_inv = get_equip_inv
@@ -55,11 +89,9 @@ rpg.get_equip_inv = get_equip_inv
 ---Return a table {head = ItemStack|nil, chest = ..., boots = ...} with the
 ---currently equipped armor pieces (or nil when a slot is empty).
 function rpg.get_equipped(player)
-	local inv = get_equip_inv(player)
 	local equipped = {}
 	for _, slot in ipairs(SLOTS) do
-		local stack = inv:get_stack(slot, 1)
-		equipped[slot] = (stack and not stack:is_empty()) and stack or nil
+		equipped[slot] = get_slot_stack(player, slot)
 	end
 	return equipped
 end
@@ -68,45 +100,37 @@ end
 -- Equipping
 -- ---------------------------------------------------------------------------
 
----Consume one instance of `name` from the player (wielded stack first when
----the item is in hand, otherwise the main inventory). Returns true on success.
-local function consume_one(user, name)
-	if user:get_wielded_item():get_name() == name then
-		user:set_wielded_item("")
-		return true
-	end
-	local inv = user:get_inventory()
-	if inv:contains_item("main", name) then
-		inv:remove_item("main", name)
-		return true
-	end
-	return false
-end
-
 ---Equip the used armor piece into its slot, swapping the previously equipped
----piece back into the main inventory.
+---piece back into the main inventory (preserving rarity metadata & wear).
 local function equip(user, itemstack)
 	local name = itemstack and itemstack:get_name()
 	local def = ARMOR_DEFS[name]
 	if not def or not user then return itemstack end
 
 	local inv = user:get_inventory()
-	if not consume_one(user, name) then
-		core.chat_send_player(user:get_player_name(),
-			"[RPG] You need the armor in hand or in your inventory to equip it.")
-		return itemstack
+	local old = get_slot_stack(user, def.slot)
+
+	-- Clone 1 piece from the held stack so rarity bonuses & wear carry over.
+	local equipped_copy = itemstack.peek_item and itemstack:peek_item(1)
+		or make_stack(itemstack.to_string and itemstack:to_string() or name)
+	if equipped_copy and equipped_copy.set_count then
+		equipped_copy:set_count(1)
+	end
+	itemstack:take_item(1)
+	set_slot_stack(user, def.slot, equipped_copy)
+
+	if old and (not old.is_empty or not old:is_empty()) and inv then
+		local leftover = inv:add_item("main", old)
+		if leftover and leftover.is_empty and not leftover:is_empty() then
+			local pos = user:get_pos()
+			if pos then core.add_item(pos, leftover) end
+		end
 	end
 
-	local eqinv = get_equip_inv(user)
-	local old = eqinv:get_stack(def.slot, 1)
-	eqinv:set_stack(def.slot, 1, core.ItemStack(name))
-
-	if old and not old:is_empty() then
-		inv:add_item("main", old)
-	end
-
+	local bonus = (equipped_copy and equipped_copy.get_meta
+		and equipped_copy:get_meta():get_int("bonus_armor")) or 0
 	core.chat_send_player(user:get_player_name(),
-		("[RPG] Equipped %s (+%d armor)."):format(def.desc, def.armor))
+		("[RPG] Equipped %s (+%d armor)."):format(def.desc, def.armor + bonus))
 	return itemstack
 end
 
@@ -139,21 +163,21 @@ end
 -- Incoming damage is mitigated by up to 60% (3% per armor point); hits also
 -- consume one rarity charge of each equipped piece (shattering at zero).
 core.register_on_player_hpchange(function(player, hp_change)
-	if not player or hp_change >= 0 then return end
-	local eqinv = rpg.get_equip_inv(player)
+	if not player or hp_change >= 0 then return hp_change end
 	for slot, stack in pairs(rpg.get_equipped(player)) do
+		local broken_name = stack:get_name()
 		if rpg.consume_charge(stack) then
-			eqinv:set_stack(slot, "")
-			local reg = core.registered_items[stack:get_name()]
+			set_slot_stack(player, slot, nil)
+			local reg = core.registered_items[broken_name]
 			core.chat_send_player(player:get_player_name(),
 				("[RPG] Your %s shattered!")
-				:format((reg and reg.description) or stack:get_name()))
+				:format((reg and reg.description) or broken_name))
 		else
-			eqinv:set_stack(slot, stack)
+			set_slot_stack(player, slot, stack)
 		end
 	end
 	local total = rpg.get_total_armor(player)
-	if total <= 0 then return end
+	if total <= 0 then return hp_change end
 	local reduction = math.min(0.6, total * 0.03)
 	return hp_change - hp_change * reduction
 end, true)

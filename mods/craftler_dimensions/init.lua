@@ -137,7 +137,6 @@ core.register_node("craftler_dimensions:portal", {
 	drawtype = "glasslike",
 	use_texture_alpha = "blend",
 	tiles = {"dim_portal.png"},
-	visual_scale = 0.95,
 	walkable = false,
 	pointable = false,
 	diggable = false,
@@ -178,10 +177,12 @@ function dims.chaos_materials()
 		"craftler_structures:glow_core",
 	}
 	local rng = PseudoRandom(world_seed_num() + 7)
-	local count = 2 + rng(0, 1) -- 2 or 3 materials
+	local count = 2 + rng:next(0, 1) -- 2 or 3 materials
 	local picks = {}
-	while #picks < count and #pool > #picks do
-		local item = pool[1 + rng(1, #pool)]
+	local guard = 0
+	while #picks < count and #pool > #picks and guard < 32 do
+		guard = guard + 1
+		local item = pool[rng:next(1, #pool)]
 		local dup = false
 		for _, p in ipairs(picks) do if p == item then dup = true end end
 		if not dup and core.registered_nodes[item] then
@@ -214,13 +215,18 @@ local function backrooms_is_wall(x, z)
 	return true
 end
 
+local function va_bounds(va)
+	return va.MinEdge or va._min, va.MaxEdge or va._max
+end
+
 local function gen_backrooms(data, va, dim, cid)
+	local vmin, vmax = va_bounds(va)
 	local FLOOR = dim.y_base   -- -10000: carpet floor
 	local CEIL = dim.y_base + 5 -- -9995: fluorescent grid ceiling
-	local y0 = math.max(dim.y_min, va._min.y)
-	local y1 = math.min(dim.y_max, va._max.y)
-	for z = va._min.z, va._max.z do
-		for x = va._min.x, va._max.x do
+	local y0 = math.max(dim.y_min, vmin.y)
+	local y1 = math.min(dim.y_max, vmax.y)
+	for z = vmin.z, vmax.z do
+		for x = vmin.x, vmax.x do
 			local wall = backrooms_is_wall(x, z)
 			for y = y0, y1 do
 				local name
@@ -239,7 +245,9 @@ local function gen_backrooms(data, va, dim, cid)
 						name = "craftler_dimensions:fluorescent_panel"
 					end
 				end
-				if name ~= "air" then
+				if name == "air" then
+					data[va:index(x, y, z)] = cid["air"]
+				else
 					data[va:index(x, y, z)] = cid[name]
 				end
 			end
@@ -249,8 +257,15 @@ end
 
 -- Monolith Void: obsidian floating islands with crystal spires over air.
 local function gen_void(data, va, dim, cid)
-	for z = va._min.z, va._max.z do
-		for x = va._min.x, va._max.x do
+	local vmin, vmax = va_bounds(va)
+	local y0 = math.max(dim.y_min, vmin.y)
+	local y1 = math.min(dim.y_max, vmax.y)
+	for z = vmin.z, vmax.z do
+		for x = vmin.x, vmax.x do
+			-- Clear stone in the void band to air first!
+			for y = y0, y1 do
+				data[va:index(x, y, z)] = cid["air"]
+			end
 			local ix, iz = math.floor(x / 10), math.floor(z / 10)
 			if hash2(ix + 3, iz - 8) > 0.45 then
 				-- Island slab; top height wobbles a few blocks.
@@ -288,10 +303,17 @@ end
 -- Random Material Chaos: floating pillars built from world-seed-picked
 -- bizarre materials, with the occasional loot crate on top.
 local function gen_chaos(data, va, dim, cid)
+	local vmin, vmax = va_bounds(va)
 	local mats = dims.chaos_materials()
 	if #mats == 0 then return end
-	for z = va._min.z, va._max.z do
-		for x = va._min.x, va._max.x do
+	local y0 = math.max(dim.y_min, vmin.y)
+	local y1 = math.min(dim.y_max, vmax.y)
+	for z = vmin.z, vmax.z do
+		for x = vmin.x, vmax.x do
+			-- Clear underground stone in the chaos band to air first!
+			for y = y0, y1 do
+				data[va:index(x, y, z)] = cid["air"]
+			end
 			-- Pillar placement is cell-deterministic (every 5x5 cell).
 			local cx, cz = math.floor(x / 5), math.floor(z / 5)
 			if hash2(cx + 11, cz - 3) > 0.82 then
@@ -351,12 +373,21 @@ function dims.ensure_arrival(dim)
 end
 
 core.register_on_generated(function(minp, maxp, _blockseed)
+	local any_band = false
+	for _, dim in pairs(dims.dimensions) do
+		if in_band(minp, maxp, dim) then
+			any_band = true
+			break
+		end
+	end
+	if not any_band then return end
+
 	local vm, emin, emax = core.get_mapgen_object("voxelmanip")
 	if not vm then return end
 	local data = vm:get_data()
 	local va = VoxelArea:new({MinEdge = emin, MaxEdge = emax})
 
-	local cid = {}
+	local cid = {air = core.get_content_id("air")}
 	for _, name in ipairs({
 			"craftler_dimensions:liminal_wall",
 			"craftler_dimensions:liminal_carpet",
@@ -369,7 +400,9 @@ core.register_on_generated(function(minp, maxp, _blockseed)
 			"craftler_structures:glow_core",
 			"craftler_rpg:loot_crate",
 		}) do
-		cid[name] = core.get_content_id(name)
+		if core.registered_nodes[name] then
+			cid[name] = core.get_content_id(name)
+		end
 	end
 
 	for _, dim in pairs(dims.dimensions) do
@@ -446,9 +479,20 @@ function dims.apply_env(player, dim_id)
 		player:set_physics_override({gravity = d and d.gravity or 1.0})
 	end
 	if player.set_sky then
-		local sky = d and {type = "regular",
-			bg_color = d.sky, fog_color = d.fog} or nil
-		pcall(player.set_sky, player, sky)
+		if d then
+			local rgb = {
+				r = math.floor((d.sky.r or 0) * 255 + 0.5),
+				g = math.floor((d.sky.g or 0) * 255 + 0.5),
+				b = math.floor((d.sky.b or 0) * 255 + 0.5),
+			}
+			pcall(player.set_sky, player, {
+				type = "plain",
+				base_color = rgb,
+				clouds = false,
+			})
+		else
+			pcall(player.set_sky, player, {type = "regular", clouds = true})
+		end
 	end
 end
 
@@ -471,6 +515,20 @@ local function rift_burst(pos)
 	})
 end
 
+local function parse_pos(s)
+	if core.string_to_pos then
+		local p = core.string_to_pos(s)
+		if p then return p end
+	end
+	if core.parse_pos_string then
+		local p = core.parse_pos_string(s)
+		if p then return p end
+	end
+	local x, y, z = tostring(s):match("([%d%.%-]+)[,%s]+([%d%.%-]+)[,%s]+([%d%.%-]+)")
+	if not x then return nil end
+	return {x = tonumber(x), y = tonumber(y), z = tonumber(z)}
+end
+
 ---Teleport a player to a dimension's arrival pad, remembering their previous
 ---position for the /dim overworld return trip.
 function dims.jump_to(name, dim_id)
@@ -478,7 +536,7 @@ function dims.jump_to(name, dim_id)
 	if not player then return false, "Player not found." end
 	if dim_id == "overworld" then
 		local saved = player:get_meta():get_string("cd_return_overworld")
-		local pos = saved ~= "" and core.parse_pos_string(saved) or nil
+		local pos = saved ~= "" and parse_pos(saved) or nil
 		if not pos then return false, "No overworld return point recorded yet." end
 		player:set_pos(pos)
 		dims.apply_env(player, nil)
@@ -490,7 +548,7 @@ function dims.jump_to(name, dim_id)
 	if not dim then return false, "Unknown dimension: " .. tostring(dim_id) end
 
 	local p = player:get_pos()
-	if p then
+	if p and p.y > -5000 then
 		player:get_meta():set_string("cd_return_overworld",
 			core.pos_to_string(p))
 	end
@@ -539,10 +597,12 @@ core.register_craftitem("craftler_dimensions:rift_tuner", {
 	description = "Dimensional Rift Tuner",
 	inventory_image = "dim_rift_tuner.png",
 	on_use = function(itemstack, player)
-		dims.show_tuner(player:get_player_name())
+		if player then dims.show_tuner(player:get_player_name()) end
+		return itemstack
 	end,
 	on_secondary_use = function(itemstack, player)
-		dims.show_tuner(player:get_player_name())
+		if player then dims.show_tuner(player:get_player_name()) end
+		return itemstack
 	end,
 })
 
@@ -551,23 +611,35 @@ function dims.show_tuner(name)
 		"size[7.5,5.4]"
 		.. "label[0.35,0.2;Dimensional Rift Tuner]"
 		.. "label[0.35,0.9;Choose a destination dimension:]"
-		.. "dropdown[0.5,1.6;3.2,0.5;dim;Overworld,"
-		.. "Backrooms,Void,Chaos]"
+		.. "dropdown[0.5,1.6;3.4,0.8;dim;Backrooms,Void,Chaos,Overworld;1]"
 		.. "button[0.5,2.6;3.2,1.0;open_portal;Open Portal]"
 		.. "button[4.0,2.6;3.0,1.0;rift_jump;Rift Jump]"
 		.. "label[0.5,4.0;Open Portal builds a rift 4 blocks ahead.]"
 		.. "label[0.5,4.5;Rift Jump teleports you there now!]")
 end
 
+local function resolve_dim_field(raw)
+	if type(raw) == "string" then
+		local low = raw:lower()
+		for _, id in ipairs(dims.ORDER) do
+			if id == low then return id end
+		end
+	end
+	local idx = tonumber(raw)
+	if idx then
+		local list = {"overworld", "backrooms", "void", "chaos"}
+		return list[idx + 1] or list[idx] or "backrooms"
+	end
+	return "backrooms"
+end
+
 core.register_on_player_receive_fields(function(player, formname, fields)
 	if formname ~= "craftler_dimensions:tuner" then return end
 	local name = player:get_player_name()
 	if fields.open_portal and fields.dim then
-		local list = {"overworld", "backrooms", "void", "chaos"}
-		dims.open_portal(player, list[fields.dim + 1] or "backrooms")
+		dims.open_portal(player, resolve_dim_field(fields.dim))
 	elseif fields.rift_jump and fields.dim then
-		local list = {"overworld", "backrooms", "void", "chaos"}
-		dims.jump_to(name, list[fields.dim + 1] or "backrooms")
+		dims.jump_to(name, resolve_dim_field(fields.dim))
 	end
 end)
 

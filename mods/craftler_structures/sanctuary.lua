@@ -15,16 +15,13 @@ do
 	end
 end
 
--- Content ids (air must be 0). ----------------------------------------------------
+-- Content id cache (queries real Luanti content IDs via core.get_content_id). ----
 
-local content_ids = {air = 0}
-local next_cid = 1
+local content_ids = {}
 local function cid(name)
-	if name == "air" then return 0 end
 	local id = content_ids[name]
 	if not id then
-		id = next_cid
-		next_cid = next_cid + 1
+		id = core.get_content_id(name)
 		content_ids[name] = id
 	end
 	return id
@@ -65,8 +62,10 @@ end
 -- Return the ground surface y under (x, z), or nil.
 local function surface_y(ctx, x, z)
 	local c_air = cid("air")
+	local c_ign = cid("ignore")
 	for y = ctx.maxp.y, ctx.minp.y, -1 do
-		if ctx.data[ctx.area:index(x, y, z)] ~= c_air then
+		local here = ctx.data[ctx.area:index(x, y, z)]
+		if here ~= c_air and here ~= c_ign then
 			local above = (y + 1 <= ctx.maxp.y)
 				and ctx.data[ctx.area:index(x, y + 1, z)] or c_air
 			if above == c_air then return y end
@@ -225,7 +224,7 @@ local function build_estate()
 	for t = 8, 20 do
 		set(ctx, t, sy + 1, -6, fence)   -- north fence line
 	end
-	for t = -6, -19 do
+	for t = -19, -6 do
 		set(ctx, 8, sy + 1, t, fence)    -- west fence line
 	end
 	fill(ctx, 8, sy + 1, -20, 20, sy + 1, -19, fence)  -- south fence
@@ -256,16 +255,19 @@ local function build_estate()
 	set(ctx, 4, sy + 1, -20, "craftler_structures:frontier_gate")
 
 	-- Milestone 32: the Sanctuary Auto-Stash Vault beside the wardrobe in the
-	-- manor's crafting hall.
+	-- manor's crafting hall, plus a Workshop Tycoon Extractor.
 	if core.registered_nodes["craftler_core:stash_vault"] then
 		set(ctx, -8, sy + 1, -6, "craftler_core:stash_vault")
 	end
+	if core.registered_nodes["craftler_tycoon:extractor"] then
+		set(ctx, -9, sy + 1, 5, "craftler_tycoon:extractor")
+	end
 
 	local vm = ctx.vm
-	pcall(function()
-		vm:write_to_map(ctx.data)
-		if vm.update_map then vm:update_map() end
-	end)
+	vm:set_data(ctx.data)
+	if vm.calc_lighting then vm:calc_lighting() end
+	vm:write_to_map(true)
+	if vm.update_map then vm:update_map() end
 	return true, sy
 end
 
@@ -490,8 +492,8 @@ local function charge_wing(name)
 		end
 	end
 	if scrap < WING_COST then return false end
+	local left = WING_COST
 	for _, listname in ipairs({"main", "craft"}) do
-		local left = WING_COST
 		for i = 1, inv:get_size(listname) do
 			if left <= 0 then break end
 			local stack = inv:get_stack(listname, i)
@@ -527,10 +529,10 @@ function craftler_core.build_mansion_wing(name, key)
 	local sy = spos.y - 1
 	builder(ctx, sy)
 	local vm = ctx.vm
-	pcall(function()
-		vm:write_to_map(ctx.data)
-		if vm.update_map then vm:update_map() end
-	end)
+	vm:set_data(ctx.data)
+	if vm.calc_lighting then vm:calc_lighting() end
+	vm:write_to_map(true)
+	if vm.update_map then vm:update_map() end
 	return true, ""
 end
 
@@ -539,9 +541,10 @@ local function mansion_formspec(name)
 	if craftler_core.is_ghost and craftler_core.is_ghost(name) then
 		free = " (ghost mode — wings are FREE!)"
 	end
-	local fs = "formspec_version[4]size[7,5.2]"
-		.. "label[0.3,0.2,Sanctuary Mansion Wing Builder]"
-		.. ("label[0.3,0.6,%s]"):format(core.formspec_escape(free))
+	local fs = "formspec_version[4]size[7,6.0]"
+		.. "label[0.4,0.4;Sanctuary Mansion Wing Builder]"
+		.. ("label[0.4,0.85;%s]"):format(core.formspec_escape(
+			free ~= "" and free or ("Each wing costs %d Salvaged Scrap"):format(WING_COST)))
 	local labels = {
 		trophy = "Trophy & Relic Hall",
 		greenhouse = "Greenhouse Conservatory",
@@ -549,14 +552,13 @@ local function mansion_formspec(name)
 		quarters = "Co-op Guest Quarters",
 		observatory = "Observatory Spire",
 	}
-	local y = 1.1
+	local y = 1.25
 	for _, w in ipairs(WINGS) do
-		fs = fs .. ("button[0.5,%s;6,0.7;wing_%s;%s]"):format(
+		fs = fs .. ("button[0.5,%.2f;6,0.75;wing_%s;%s]"):format(
 			y, w.key, core.formspec_escape(labels[w.key]))
-		y = y + 0.8
+		y = y + 0.85
 	end
-	return fs .. ("label[0.3,%s,Each wing: %d scrap%s]"):format(y + 0.1,
-		WING_COST, free)
+	return fs
 end
 
 -- Public build entry -----------------------------------------------------------------
@@ -674,12 +676,12 @@ core.register_node("craftler_structures:architect_table", {
 	description = "Sanctuary Architect Table",
 	tiles = {"craftler_architect_table.png"},
 	paramtype2 = "facedir",
-	paramtype = "wallmounted",
+	paramtype = "light",
 	light_source = 4,
 	sunlight_propagates = true,
 	drop = "craftler_structures:architect_table",
 	groups = {choppy = 2, oddly_breakable_by_hand = 1},
-	on_rightclick = function(pos, node, clicker)
+	on_rightclick = function(_pos, _node, clicker)
 		if not clicker or not clicker:is_player() then return end
 		local name = clicker:get_player_name()
 		core.show_formspec(name, "craftler_structures:mansion_ui",
@@ -743,10 +745,12 @@ local function find_frontier_surface(minp, maxp)
 	local ctx = read_area(minp, maxp)
 	if not ctx then return nil end
 	local c_air = cid("air")
+	local c_ign = cid("ignore")
 	local cx = math.floor((minp.x + maxp.x) / 2)
 	local cz = math.floor((minp.z + maxp.z) / 2)
 	for y = ctx.maxp.y, ctx.minp.y, -1 do
-		if ctx.data[ctx.area:index(cx, y, cz)] ~= c_air then
+		local here = ctx.data[ctx.area:index(cx, y, cz)]
+		if here ~= c_air and here ~= c_ign then
 			local above = (y + 1 <= ctx.maxp.y)
 				and ctx.data[ctx.area:index(cx, y + 1, cz)] or c_air
 			local above2 = (y + 2 <= ctx.maxp.y)
@@ -764,28 +768,43 @@ core.register_node("craftler_structures:frontier_gate", {
 	sunlight_propagates = true,
 	drop = "craftler_structures:frontier_gate",
 	groups = {cracky = 2, stone = 1},
-	on_rightclick = function(pos, node, clicker)
+	on_rightclick = function(_pos, _node, clicker)
 		if not clicker or not clicker:is_player() then return end
+		local name = clicker:get_player_name()
 		local ppos = vector.round(clicker:get_pos())
 		local dir = clicker:get_look_horizontal() or 0
 		-- Warp 120 blocks out along the player's facing, into the wild.
-		local target = {x = math.floor(ppos.x + 0.5), y = ppos.y,
-			z = math.floor(ppos.z + 0.5)}
-		target.x = math.floor(ppos.x + math.sin(dir) * 120 + 0.5)
-		target.z = math.floor(ppos.z + math.cos(dir) * 120 + 0.5)
-		-- Find a clean surface at the frontier landing site.
-		local surf = find_frontier_surface(
-			{x = target.x - 1, y = -31000, z = target.z - 1},
-			{x = target.x + 1, y = 31000, z = target.z + 1})
-		local dest
-		if surf then
-			dest = {x = target.x + 0.5, y = surf + 1, z = target.z + 0.5}
-		else
-			dest = {x = target.x + 0.5, y = ppos.y, z = target.z + 0.5}
+		local target = {
+			x = math.floor(ppos.x - math.sin(dir) * 120 + 0.5),
+			y = ppos.y,
+			z = math.floor(ppos.z + math.cos(dir) * 120 + 0.5),
+		}
+		local minp = {x = target.x - 4, y = -32, z = target.z - 4}
+		local maxp = {x = target.x + 4, y = 96, z = target.z + 4}
+
+		local function finish_warp()
+			local p = core.get_player_by_name(name)
+			if not p then return end
+			local surf = find_frontier_surface(minp, maxp)
+			local dest = {
+				x = target.x + 0.5,
+				y = (surf and (surf + 1)) or math.max(ppos.y, 12),
+				z = target.z + 0.5,
+			}
+			p:move_to(dest)
+			core.chat_send_player(name,
+				"The barrier hums — you step through to the dangerous "
+				.. "Wilderness Frontier! /sanctuary brings you home.")
 		end
-		clicker:move_to(dest)
-		core.chat_send_player(clicker:get_player_name(),
-			"The barrier hums — you step through to the dangerous "
-			.. "Wilderness Frontier! /sanctuary brings you home.")
+
+		if core.emerge_area then
+			core.emerge_area(minp, maxp, function(_blockpos, _action, calls_remaining)
+				if calls_remaining == 0 then
+					finish_warp()
+				end
+			end)
+		else
+			finish_warp()
+		end
 	end,
 })

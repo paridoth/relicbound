@@ -3,6 +3,11 @@
 
 local rpg = craftler_rpg
 
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor(s)
+end
+
 local WEAPONS = {
 	"craftler_rpg:rune_blade",
 	"craftler_rpg:power_sledge",
@@ -68,32 +73,34 @@ function rpg.roll_loot(tier)
 
 	-- ~35% of drops are armor pieces instead of weapons.
 	if math.random(100) <= 35 then
-		local stack = core.ItemStack(ARMOR[math.random(#ARMOR)])
+		local stack = make_stack(ARMOR[math.random(#ARMOR)])
 		if not stack then return nil end
 		local reg = core.registered_items[stack:get_name()]
 		local meta = stack:get_meta()
+		local uses = (rpg.max_uses_for and rpg.max_uses_for(rarity.name)) or 80
 		meta:set_string("rarity", rarity.name)
-		meta:set_int("max_uses", (rpg.max_uses_for and rpg.max_uses_for(rarity.name)) or 80)
+		meta:set_int("max_uses", uses)
 		meta:set_int("bonus_armor", bonus)
 		meta:set_string("description",
-			(" [%s] %s (+%d ARM)"):format(rarity.name,
-				(reg and reg.description) or "Armor", bonus))
+			("[%s] %s (+%d ARM, %d charges)"):format(rarity.name,
+				(reg and reg.description) or "Armor", bonus, uses))
 		return stack
 	end
 
 	local name = WEAPONS[math.random(#WEAPONS)]
-	local stack = core.ItemStack(name)
+	local stack = make_stack(name)
 	if not stack then return nil end
 
 	local reg = core.registered_items[name]
 	local base_desc = (reg and reg.description) or "Weapon"
 
 	local meta = stack:get_meta()
+	local uses = (rpg.max_uses_for and rpg.max_uses_for(rarity.name)) or 80
 	meta:set_string("rarity", rarity.name)
-	meta:set_int("max_uses", (rpg.max_uses_for and rpg.max_uses_for(rarity.name)) or 80)
+	meta:set_int("max_uses", uses)
 	meta:set_int("bonus_dmg", bonus)
 	meta:set_string("description",
-		(" [%s] %s (+%d DMG)"):format(rarity.name, base_desc, bonus))
+		("[%s] %s (+%d DMG, %d charges)"):format(rarity.name, base_desc, bonus, uses))
 
 	return stack
 end

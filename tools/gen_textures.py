@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate 16x16 pixel-art block textures for Craftler (Milestone 12).
+"""Generate 16x16 pixel-art block textures for Relicbound (Milestone 12).
 
 Upgrades the existing flat-noise block textures in craftler_core and
 craftler_structures to recognizable patterns, and adds a set of new

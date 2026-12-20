@@ -1,4 +1,4 @@
--- run_lua_tests.lua — in-process Luanti mock + assertions for Craftler mods.
+-- run_lua_tests.lua — strict in-process Luanti mock + assertions for Relicbound.
 -- Run from the project root with:  lua5.1 tests/run_lua_tests.lua
 
 -- ---------------------------------------------------------------------------
@@ -33,43 +33,51 @@ vector = {
 		local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
 		return math.sqrt(dx * dx + dy * dy + dz * dz)
 	end,
+	round = function(v)
+		return {
+			x = math.floor(v.x + 0.5),
+			y = math.floor(v.y + 0.5),
+			z = math.floor(v.z + 0.5),
+		}
+	end,
+	normalize = function(v)
+		local len = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+		if len == 0 then return {x = 0, y = 0, z = 0} end
+		return {x = v.x / len, y = v.y / len, z = v.z / len}
+	end,
 }
 
--- PseudoRandom: callable both as rng(seed) and rng:next(lo, hi), like Luanti. ----
-local prng_mt = {}
-prng_mt.__call = function(self, lo, hi) return self:next(lo, hi) end
+-- PseudoRandom: strict Luanti semantics — ONLY :next(lo, hi), NOT callable! ----
 function PseudoRandom(seed)
 	seed = math.floor(tonumber(seed) or 1)
 	if seed < 1 then seed = 1 end
 	local state = seed % 2147483647
 	if state <= 0 then state = state + 2147483646 end
-	local self = {
+	return {
 		_seed = seed,
-		next = function(s, lo, hi)
-			-- Luanti guarantees lo <= hi; tolerate reversed args.
+		next = function(_, lo, hi)
 			lo, hi = math.floor(lo), math.floor(hi)
 			if lo > hi then lo, hi = hi, lo end
 			state = (state * 16807) % 2147483647
 			return lo + state % (hi - lo + 1)
 		end,
 	}
-	return setmetatable(self, prng_mt)
 end
 
--- VoxelArea --------------------------------------------------------------------------
+-- VoxelArea: strict Luanti MinEdge / MaxEdge fields (no _min/_max). ----------------
 VoxelArea = {}
 function VoxelArea:new(def)
-	local o = {_min = def.MinEdge, _max = def.MaxEdge}
+	local o = {MinEdge = def.MinEdge, MaxEdge = def.MaxEdge}
 	function o:index(x, y, z)
-		local sx = self._max.x - self._min.x + 1
-		local sz = self._max.z - self._min.z + 1
-		return (x - self._min.x) + (z - self._min.z) * sx
-			+ (y - self._min.y) * sx * sz
+		local sx = self.MaxEdge.x - self.MinEdge.x + 1
+		local sz = self.MaxEdge.z - self.MinEdge.z + 1
+		return (x - self.MinEdge.x) + (z - self.MinEdge.z) * sx
+			+ (y - self.MinEdge.y) * sx * sz
 	end
 	function o:contains(x, y, z)
-		return x >= self._min.x and x <= self._max.x
-			and y >= self._min.y and y <= self._max.y
-			and z >= self._min.z and z <= self._max.z
+		return x >= self.MinEdge.x and x <= self.MaxEdge.x
+			and y >= self.MinEdge.y and y <= self.MaxEdge.y
+			and z >= self.MinEdge.z and z <= self.MaxEdge.z
 	end
 	return o
 end
@@ -125,11 +133,78 @@ local registered_items_mock = {
 	["craftler_rpg:armor_scrap_boots"]  = {description = "Scrap Boots"},
 }
 
-local function ItemStack(name)
-	if type(name) ~= "string" or name == "" then return nil end
-	return {get_name = function(self) return self.name end,
-		get_meta = function(self) return self.meta end,
-		name = name, meta = make_meta()}
+-- Global ItemStack (matches real Luanti: global _G.ItemStack, add_wear returns nil)
+function ItemStack(spec)
+	if type(spec) == "table" and spec._is_itemstack then
+		local copy = ItemStack(spec.name)
+		copy.count = spec.count
+		copy.wear = spec.wear
+		for k, v in pairs(spec.meta._to_table().ints) do copy.meta:set_int(k, v) end
+		for k, v in pairs(spec.meta._to_table().strings) do copy.meta:set_string(k, v) end
+		return copy
+	end
+	local name, count = "", 0
+	if type(spec) == "string" and spec ~= "" then
+		local nm, cnt = spec:match("^(%S+)%s+(%d+)$")
+		name = nm or spec
+		count = tonumber(cnt) or 1
+	elseif type(spec) == "table" and spec.name then
+		name = spec.name
+		count = tonumber(spec.count) or 1
+	end
+	local st = {
+		_is_itemstack = true,
+		name = name,
+		count = name == "" and 0 or count,
+		wear = 0,
+		meta = make_meta(),
+	}
+	function st:is_empty() return self.name == "" or self.count <= 0 end
+	function st:get_name() return self:is_empty() and "" or self.name end
+	function st:get_count() return self:is_empty() and 0 or self.count end
+	function st:set_count(n)
+		self.count = math.max(0, math.floor(n or 0))
+		if self.count == 0 then self.name = "" end
+	end
+	function st:get_stack_max()
+		local reg = core and core.registered_items and core.registered_items[self.name]
+		return (reg and reg.stack_max) or 99
+	end
+	function st:get_meta() return self.meta end
+	function st:get_wear() return self.wear end
+	function st:set_wear(w) self.wear = math.max(0, math.min(65535, math.floor(w or 0))) end
+	function st:add_wear(amount)
+		self.wear = self.wear + math.floor(amount or 0)
+		if self.wear >= 65535 then
+			self.name = ""
+			self.count = 0
+			self.wear = 0
+		elseif self.wear < 0 then
+			self.wear = 0
+		end
+		return nil -- real Luanti add_wear returns nil!
+	end
+	function st:take_item(n)
+		n = math.min(self.count, math.max(1, math.floor(n or 1)))
+		if self:is_empty() then return ItemStack("") end
+		local taken = ItemStack(self)
+		taken.count = n
+		self.count = self.count - n
+		if self.count <= 0 then self.name = ""; self.count = 0 end
+		return taken
+	end
+	function st:peek_item(n)
+		if self:is_empty() then return ItemStack("") end
+		local copy = ItemStack(self)
+		copy.count = math.min(self.count, math.max(1, math.floor(n or 1)))
+		return copy
+	end
+	function st:to_string()
+		if self:is_empty() then return "" end
+		if self.count > 1 then return self.name .. " " .. self.count end
+		return self.name
+	end
+	return st
 end
 
 -- Player mock ---------------------------------------------------------------------------
@@ -197,15 +272,13 @@ core = {
 	deserialize = deser,
 
 	pos_to_string = function(p)
-		return ("%g %g %g"):format(p.x, p.y, p.z)
+		return ("(%g,%g,%g)"):format(p.x, p.y, p.z)
 	end,
-	parse_pos_string = function(s)
-		local x, y, z = tostring(s):match("([%d%.%-]+) ([%d%.%-]+) ([%d%.%-]+)")
+	string_to_pos = function(s)
+		local x, y, z = tostring(s):match("%(?%s*([%d%.%-]+)[,%s]+([%d%.%-]+)[,%s]+([%d%.%-]+)%s*%)?")
 		if not x then return nil end
 		return {x = tonumber(x), y = tonumber(y), z = tonumber(z)}
 	end,
-
-	ItemStack = ItemStack,
 
 	get_player_by_name = function(name) return players[name] end,
 	get_connected_players = function()
@@ -235,14 +308,31 @@ core = {
 		return {start = function() return true end, stop = function() end,
 			is_active = function() return false end}
 	end,
-	get_detached_inventory = function(_name)
+	create_detached_inventory = function(_name)
+		local lists = {}
 		return {
-			get_size = function() return 0 end,
-			set_size = function(_, _, size) return true end,
-			get_stack = function() return nil end,
-			set_stack = function() end,
+			get_size = function(_, list) return lists[list] and #lists[list] or 0 end,
+			set_size = function(_, list, size)
+				lists[list] = {}
+				for i = 1, size do lists[list][i] = ItemStack("") end
+				return true
+			end,
+			get_stack = function(_, list, i)
+				return (lists[list] and lists[list][i]) or ItemStack("")
+			end,
+			set_stack = function(_, list, i, st)
+				lists[list] = lists[list] or {}
+				lists[list][i] = type(st) == "string" and ItemStack(st) or st
+			end,
 		}
 	end,
+	get_meta = function(_pos) return make_meta() end,
+	register_alias = function() end,
+	register_biome = function() end,
+	register_decoration = function() end,
+	register_on_dieplayer = function() end,
+	register_on_respawnplayer = function() end,
+	register_on_punchplayer = function() end,
 	-- Records particle-spawner burst defs so tests can assert on them.
 	add_particlespawner = function(def) table.insert(particle_bursts, def) end,
 	swap_node = function() end,
@@ -799,6 +889,67 @@ do
 	assert(craftler_dimensions.jump_to("bursty", "backrooms"))
 	assert(#particle_bursts > dim_before,
 		"dimensions: rift teleport spawns a particle burst")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 14: load & smoke-test remaining Relicbound mods under strict mocks
+-- ---------------------------------------------------------------------------
+do
+	local extra_mods = {
+		"craftler_core",
+		"craftler_npc",
+		"craftler_structures",
+		"craftler_settlements",
+		"craftler_travel",
+		"craftler_fashion",
+		"craftler_homestead",
+		"craftler_ranch",
+		"craftler_tycoon",
+	}
+	for _, m in ipairs(extra_mods) do
+		current_mod = m
+		dofile(MODS .. "/" .. m .. "/init.lua")
+	end
+
+	-- Core & stash checks
+	assert(core.registered_nodes["craftler_core:gravestone"].drawtype == "nodebox",
+		"core: gravestone uses valid nodebox drawtype")
+	assert(core.registered_nodes["craftler_core:stash_vault"],
+		"core: stash_vault node registered")
+	players["stasher"] = make_player("stasher")
+	assert(craftler_core.stash_add_item("stasher", "craftler_core:scrap 12"),
+		"stash: stash_add_item succeeds with initialized detached inventory size")
+	local sinv = craftler_core.stash_get_inventory("stasher")
+	assert(sinv and sinv:get_size("main") == 48, "stash: 48-slot detached inventory")
+	assert(sinv:get_stack("main", 1):get_count() == 12, "stash: stored 12 scrap")
+
+	-- Armor equip & scarce-charge wear check (add_wear returns nil in real Luanti!)
+	players["knight"] = make_player("knight")
+	local helm = ItemStack("craftler_rpg:armor_vault_helmet")
+	assert(not craftler_rpg.consume_charge(helm),
+		"rpg: consume_charge does NOT shatter armor on first hit when add_wear returns nil")
+	core.registered_items["craftler_rpg:armor_vault_helmet"].on_use(helm, players["knight"])
+	assert(craftler_rpg.get_total_armor(players["knight"]) >= 9,
+		"rpg: equipped vault helmet grants armor persisted in player meta")
+
+	-- Travel mount properties live on entity definition (not lost in initial_properties)
+	local bike = core.registered_entities["craftler_travel:hoverbike"]
+	local steed = core.registered_entities["craftler_travel:aether_steed"]
+	assert(bike and bike.accel == 8 and bike.rotate == 0 and #bike.initial_properties.textures == 6,
+		"travel: hoverbike has entity-level mount fields and 6 cube textures")
+	assert(steed and steed.rotate == 0 and type(steed.set_animation) == "function"
+		and #steed.initial_properties.textures == 6,
+		"travel: aether_steed has rotate, set_animation, and 6 cube textures")
+
+	-- Ranch & Tycoon & Homestead checks
+	assert(core.registered_nodes["craftler_ranch:shrine"], "ranch: shrine registered")
+	assert(core.registered_nodes["craftler_tycoon:extractor"], "tycoon: extractor registered")
+	assert(core.registered_items["craftler_homestead:trowel"].on_place ~= nil,
+		"homestead: trowel defines tool on_place for tilling soil")
+	assert(core.registered_nodes["craftler_structures:architect_table"].paramtype == "light",
+		"structures: architect_table uses valid paramtype='light'")
+	assert(type(craftler_structures.get_landmarks) == "function",
+		"structures: exposes get_landmarks for exploring NPCs")
 end
 
 -- ---------------------------------------------------------------------------

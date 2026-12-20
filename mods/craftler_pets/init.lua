@@ -5,6 +5,9 @@
 -- Reuse craftler_npc's OpenAI-compatible LLM client and settings ----------
 
 local http_api = core.request_http_api()
+if not http_api and type(rawget(_G, "craftler_npc")) == "table" then
+	http_api = craftler_npc.http_api
+end
 if not http_api then
 	core.log("warning", "craftler_pets: no HTTP API! Add 'craftler_npc' to "
 		.. "secure.http_mods in minetest.conf; pets will talk in sounds only.")
@@ -12,11 +15,16 @@ end
 
 local LLM = dofile(core.get_modpath("craftler_npc") .. "/llm.lua")
 
-local llm_client = LLM.new(http_api, {
+local llm_client = (type(rawget(_G, "craftler_npc")) == "table"
+	and craftler_npc.llm_client) or LLM.new(http_api, {
 	url = core.settings:get("craftler_npc.llm_url"),
-	model = core.settings:get("craftler_npc.llm_model"),
+	model = core.settings:get("craftler_npc.llm_model") or "llama-3.1-8b-instruct",
 	api_key = core.settings:get("craftler_npc.llm_api_key") or "",
 })
+
+local function cube_tex(tex)
+	return {tex, tex, tex, tex, tex, tex}
+end
 
 -- Species definitions ------------------------------------------------------
 
@@ -143,11 +151,12 @@ end
 
 local function chat_formspec(self, status_line)
 	return ("size[7,5.5]"
-		.. "label[0.2,0.2;%s]"):format(pet_nametag(self))
-		.. (status_line and ("label[0.2,0.65;%s]"):format(status_line) or "")
+		.. "label[0.2,0.2;%s]"):format(core.formspec_escape(pet_nametag(self)))
+		.. (status_line and ("label[0.2,0.65;%s]"):format(
+			core.formspec_escape(status_line)) or "")
 		.. "field_close_on_enter[msg;false]"
-		.. "textarea[0.2,1.1;6.6,3.4;;"
-		.. core.formspec_escape(transcript(self)) .. ";]"
+		.. "textarea[0.2,1.1;6.6,3.4;;;"
+		.. core.formspec_escape(transcript(self)) .. "]"
 		.. "field[0.4,5;5.4,0.8;msg;Say;]"
 		.. "button[5.9,4.62;1,0.9;send;Speak!]"
 end
@@ -226,7 +235,7 @@ local function spawn_pet(player_name, species)
 
 	local pet = {
 		species = species,
-		name = sp.names[rng(1, #sp.names)],
+		name = sp.names[rng:next(1, #sp.names)],
 		owner = player_name,
 		history = {},
 	}
@@ -260,7 +269,7 @@ core.register_craftitem("craftler_pets:pet_whistle", {
 	inventory_image = "pet_collar.png",
 	on_use = function(itemstack, user, _pointed)
 		if not user or not user.get_player_name then return itemstack end
-		local species = SPECIES_ORDER[rng(1, #SPECIES_ORDER)]
+		local species = SPECIES_ORDER[rng:next(1, #SPECIES_ORDER)]
 		local obj, pet = spawn_pet(user:get_player_name(), species)
 		if not obj then
 			return itemstack
@@ -268,13 +277,17 @@ core.register_craftitem("craftler_pets:pet_whistle", {
 		core.chat_send_player(user:get_player_name(),
 			("Your whistle echoes... %s the %s appears!")
 			:format(pet.name, species))
-		-- consume one whistle
-		local inv = user:get_inventory()
-		if inv and inv.remove_item then
-			inv:remove_item("main", "craftler_pets:pet_whistle 1")
-		end
+		itemstack:take_item(1)
 		return itemstack
 	end,
+})
+
+core.register_craft({
+	output = "craftler_pets:pet_whistle",
+	recipe = {
+		{"", "craftler_core:scrap", ""},
+		{"craftler_core:scrap", "craftler_core:wood", "craftler_core:scrap"},
+	},
 })
 
 -- Entity registration ------------------------------------------------------
@@ -282,7 +295,7 @@ core.register_craftitem("craftler_pets:pet_whistle", {
 core.register_entity("craftler_pets:pet", {
 	initial_properties = {
 		visual = "cube",
-		textures = {"pet_default.png"},
+		textures = cube_tex("pet_dog.png"),
 		hp_max = 20,
 		physical = false, -- gravity handled manually in on_step
 		collisionbox = {-0.25, -0.25, -0.25, 0.25, 0.25, 0.25},
@@ -302,7 +315,7 @@ core.register_entity("craftler_pets:pet", {
 		end
 		local sp = SPECIES[self.species]
 		self.object:set_properties({
-			textures = {"pet_" .. self.species .. ".png"},
+			textures = cube_tex("pet_" .. self.species .. ".png"),
 			visual_size = sp.visual_size,
 			nametag = pet_nametag(self),
 		})

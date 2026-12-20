@@ -1,10 +1,11 @@
--- craftler_core: minimal core mod for the Craftler game
+-- craftler_core: core terrain, tools, biomes, night vision, books, stash,
+-- and co-op systems for Relicbound.
 
 local modname = core.get_current_modname()
 local modpath = core.get_modpath(modname)
 
 -- Cross-mod Lua API table (populated further down / by coop.lua).
-craftler_core = craftler_core or {}
+craftler_core = rawget(_G, "craftler_core") or {}
 
 core.log("action", "craftler_core loaded from " .. modpath)
 
@@ -45,7 +46,6 @@ core.register_node("craftler_core:wood", {
 	description = "Wood Planks",
 	tiles = {"craftler_wood.png"},
 	groups = {snappy = 1, choppy = 2, flammable = 1, wood = 1},
-	drop = "self",
 })
 
 core.register_craft({
@@ -122,36 +122,36 @@ core.register_tool("craftler_core:sword_scrap", {
 core.register_craft({
 	output = "craftler_core:pick_stone",
 	recipe = {
-		"craftler_core:cobble", "craftler_core:cobble", "craftler_core:cobble",
-		"", "craftler_core:tree", "",
-		"", "craftler_core:tree", "",
+		{"craftler_core:cobble", "craftler_core:cobble", "craftler_core:cobble"},
+		{"", "craftler_core:tree", ""},
+		{"", "craftler_core:tree", ""},
 	}
 })
 
 core.register_craft({
 	output = "craftler_core:pick_scrap",
 	recipe = {
-		"craftler_core:scrap", "craftler_core:scrap", "craftler_core:scrap",
-		"", "craftler_core:tree", "",
-		"", "craftler_core:tree", "",
+		{"craftler_core:scrap", "craftler_core:scrap", "craftler_core:scrap"},
+		{"", "craftler_core:tree", ""},
+		{"", "craftler_core:tree", ""},
 	}
 })
 
 core.register_craft({
 	output = "craftler_core:axe_scrap",
 	recipe = {
-		"craftler_core:scrap", "craftler_core:scrap", "",
-		"craftler_core:scrap", "craftler_core:tree", "",
-		"", "craftler_core:tree", "",
+		{"craftler_core:scrap", "craftler_core:scrap", ""},
+		{"craftler_core:scrap", "craftler_core:tree", ""},
+		{"", "craftler_core:tree", ""},
 	}
 })
 
 core.register_craft({
 	output = "craftler_core:sword_scrap",
 	recipe = {
-		"", "craftler_core:scrap", "",
-		"", "craftler_core:scrap", "",
-		"", "craftler_core:tree", "",
+		{"", "craftler_core:scrap", ""},
+		{"", "craftler_core:scrap", ""},
+		{"", "craftler_core:tree", ""},
 	}
 })
 
@@ -183,9 +183,8 @@ core.register_node("craftler_core:rad_crystal", {
 	tiles = {"craftler_rad_crystal.png"},
 	paramtype2 = "facedir",
 	light_source = 8,
-	node_dmg_time = 3,
-	node_dmg = {max = 3, first = 0.1, timeout = "cracky,3"},
-	drop = {{name = "craftler_core:scrap", max = 2}},
+	damage_per_second = 2,
+	drop = "craftler_core:scrap 2",
 	groups = {cracky = 2},
 })
 
@@ -218,7 +217,7 @@ core.register_node("craftler_core:water_source", {
 	drawtype = "liquid",
 	waving = 1,
 	walkable = false,
-	drowning = true,
+	drowning = 1,
 	pointable = false,
 	liquidtype = "source",
 	liquid_alternative_flowing = "craftler_core:water_source",
@@ -323,9 +322,11 @@ core.register_decoration({
 local function dead_tree_column()
 	return {
 		size = {x = 1, y = 3, z = 1},
-		data = {{{name = "craftler_core:dead_tree"}},
-			{{name = "craftler_core:dead_tree"}},
-			{{name = "craftler_core:dead_tree"}}},
+		data = {
+			{name = "craftler_core:dead_tree"},
+			{name = "craftler_core:dead_tree"},
+			{name = "craftler_core:dead_tree"},
+		},
 	}
 end
 
@@ -424,7 +425,9 @@ end
 -- Place an nv_light at the player's rounded head position if that spot is air.
 local function nv_place_light(player)
 	if not player:is_player() then return end
-	local pos = vector.round(player:get_position())
+	local p = player:get_pos()
+	if not p then return end
+	local pos = vector.round(p)
 	pos.y = pos.y + 1
 	if core.get_node(pos).name == "air" then
 		core.set_node(pos, {name = "craftler_core:nv_light"})
@@ -485,20 +488,30 @@ core.register_chatcommand("nv", {
 core.register_node("craftler_core:gravestone", {
 	description = "Adventurer Gravestone",
 	tiles = {"craftler_gravestone.png"},
+	drawtype = "nodebox",
+	paramtype = "light",
+	paramtype2 = "facedir",
 	sunlight_propagates = true,
-	light_source = 3,
-	paramtype2 = "wallmounted",
-	paramtype = "wallmounted",
-	visual = "mesh",
-	mesh = "1node_simple.b3d",
-	nodes_selection_box = {-0.45, -0.5, -0.15, 0.45, 0.5, 0.1},
+	light_source = 4,
+	node_box = {
+		type = "fixed",
+		fixed = {
+			{-0.4, -0.5, -0.2, 0.4, -0.35, 0.2},
+			{-0.32, -0.35, -0.1, 0.32, 0.42, 0.1},
+			{-0.22, 0.42, -0.1, 0.22, 0.5, 0.1},
+		},
+	},
+	selection_box = {
+		type = "fixed",
+		fixed = {-0.4, -0.5, -0.2, 0.4, 0.5, 0.2},
+	},
 	drop = "craftler_core:cobble",
 	groups = {cracky = 2, stone = 1, dig_immediate = 3,
 		not_in_creative_inventory = 1},
-	on_rightclick = function(pos, node, clicker)
+	on_rightclick = function(pos, _node, clicker)
 		if craftler_core.gravestone_restore then
 			local ok, msg = craftler_core.gravestone_restore(pos, clicker)
-			if clicker and clicker.is_player then
+			if clicker and clicker.is_player and clicker:is_player() then
 				core.chat_send_player(clicker:get_player_name(),
 					msg or "Nothing to recover here.")
 			end
@@ -573,7 +586,7 @@ core.register_on_newplayer(function(player)
 end)
 
 -- Compatibility aliases: let mobs_animal and other Minetest-Game-compatible
--- mods work on Craftler terrain by mapping default:* nodes onto ours.
+-- mods work on Relicbound terrain by mapping default:* nodes onto ours.
 core.register_alias("default:stone", "craftler_core:stone")
 core.register_alias("default:dirt", "craftler_core:dirt")
 core.register_alias("default:dirt_with_grass", "craftler_core:grass")
@@ -617,7 +630,7 @@ local function log_design_note(player_name, pos, note)
 end
 
 core.register_chatcommand("idea", {
-	description = "Log a design idea/note for the Craftler project.",
+	description = "Log a design idea/note for the Relicbound project.",
 	params = "<note>",
 	func = function(name, param)
 		if not param or param == "" then
@@ -635,7 +648,7 @@ core.register_entity("craftler_core:scribe", {
 	initial_properties = {
 		visual = "mesh",
 		mesh = "character.b3d",
-		textures = {"character_early.png"},
+		textures = {"npc_skin_acolyte.png"},
 		nametag = "Design Scribe (Ideas & Notes)",
 		visual_size = {x = 1, y = 1, z = 1},
 		hp_max = 20,
@@ -647,14 +660,14 @@ core.register_entity("craftler_core:scribe", {
 	on_activate = function(self)
 		self.object:set_acceleration({x = 0, y = -9.81, z = 0})
 	end,
-	on_rightclick = function(self, clicker)
+	on_rightclick = function(_self, clicker)
 		if not clicker or not clicker:is_player() then return end
 		local name = clicker:get_player_name()
 		core.show_formspec(name, "craftler_core:scribe_idea",
-			"formspec_version[3]size[6,4.5]"
-			.."label[0.2,0.2,Design Scribe — log a design idea:]"
-			.."textarea[0.2,0.7;5.6,3.2;note;;]"
-			.."button[1.8,3.6;2.4,0.8;submit_idea;Submit Idea]")
+			"formspec_version[3]size[6.4,5.0]"
+			.. "label[0.3,0.35;Design Scribe — log a Relicbound design idea:]"
+			.. "textarea[0.3,0.7;5.8,3.1;note;;]"
+			.. "button_exit[2.0,4.0;2.4,0.8;submit_idea;Submit Idea]")
 	end,
 })
 
@@ -679,7 +692,7 @@ core.register_chatcommand("spawn_scribe", {
 		if not pos then return false, "Could not find your position." end
 		local yaw = player:get_look_horizontal() or 0
 		local fpos = {
-			x = pos.x + math.sin(yaw) * 2,
+			x = pos.x - math.sin(yaw) * 2,
 			y = pos.y,
 			z = pos.z + math.cos(yaw) * 2,
 		}

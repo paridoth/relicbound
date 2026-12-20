@@ -6,6 +6,11 @@
 
 local rpg = craftler_rpg
 
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor(s)
+end
+
 -- Socketable rune catalogue, keyed by item short name.
 local SOCKETABLE = {
 	rune_vampiric = {label = "Vampiric Rune", bonus_dmg = 0, heal_on_hit = 2},
@@ -48,17 +53,15 @@ end
 -- Socket embedding
 -- ---------------------------------------------------------------------------
 
--- Cached pristine descriptions so repeated socketing doesn't stack labels.
-local base_descriptions = {}
-
-local function refresh_weapon_description(weapon_name, rune_label)
+local function apply_socket_description(wielded, weapon_name, rune_label)
+	local meta = wielded:get_meta()
 	local def = core.registered_items[weapon_name]
-	if not def then return end
-	if not base_descriptions[weapon_name] then
-		base_descriptions[weapon_name] = def.description
+	local current = meta:get_string("description")
+	if current == "" then
+		current = (def and def.description) or weapon_name
 	end
-	def.description = ("[%s] %s"):format(rune_label,
-		base_descriptions[weapon_name])
+	current = current:gsub("\n%[Socket: [^\n]+%]", "")
+	meta:set_string("description", ("%s\n[Socket: %s]"):format(current, rune_label))
 end
 
 ---Embed a rune into the wielded weapon: writes socket_rune + bonus_dmg into
@@ -73,6 +76,9 @@ local function embed_rune(player_name)
 		return false, "Wield a weapon first (then use /socket)."
 	end
 	local weapon = wielded:get_name()
+	if SOCKETABLE[weapon:match("^craftler_rpg:(.+)$") or ""] then
+		return false, "Wield your weapon in hand (keep the rune in your inventory), then run /socket."
+	end
 
 	-- Find the first socketable rune in the main inventory.
 	local inv = player:get_inventory()
@@ -94,14 +100,21 @@ local function embed_rune(player_name)
 	local rune_key = rune_name:match("^craftler_rpg:(.+)$")
 	local def = SOCKETABLE[rune_key]
 
-	-- Consume exactly one rune.
-	local leftover = inv:remove_item("main", {name = rune_name, count = 1})
-	if leftover and not leftover:is_empty() then
+	-- Consume exactly one rune (remove_item returns the removed ItemStack!).
+	local removed = inv:remove_item("main", rune_name .. " 1")
+	if not removed or (removed.is_empty and removed:is_empty()) then
 		return false, "Could not take the rune from your inventory."
 	end
 
 	-- Embed into the weapon's meta and apply the damage bonus.
 	local meta = wielded:get_meta()
+	local prev_rune = meta:get_string("socket_rune")
+	if prev_rune ~= "" and SOCKETABLE[prev_rune] then
+		local prev_bonus = SOCKETABLE[prev_rune].bonus_dmg or 0
+		if prev_bonus > 0 then
+			meta:set_int("bonus_dmg", math.max(0, meta:get_int("bonus_dmg") - prev_bonus))
+		end
+	end
 	meta:set_string("socket_rune", rune_key)
 	local bonus = def.bonus_dmg or 0
 	if bonus > 0 then
@@ -115,12 +128,17 @@ local function embed_rune(player_name)
 		end
 		if max_uses > 0 then
 			local wear_per_use = math.floor(65535 / max_uses)
-			wielded:add_wear(-wear_per_use * def.repair_charges)
+			if wielded.get_wear and wielded.set_wear then
+				wielded:set_wear(math.max(0,
+					wielded:get_wear() - wear_per_use * def.repair_charges))
+			elseif wielded.add_wear then
+				wielded:add_wear(-wear_per_use * def.repair_charges)
+			end
 		end
 	end
 
+	apply_socket_description(wielded, weapon, def.label)
 	player:set_wielded_item(wielded)
-	refresh_weapon_description(weapon, def.label)
 
 	local note = bonus > 0 and (" +%d DMG"):format(bonus) or ""
 	if def.heal_on_hit and def.heal_on_hit > 0 then
@@ -131,8 +149,8 @@ local function embed_rune(player_name)
 		note = note .. (" (restores %d charges)")
 			:format(def.repair_charges)
 	end
-	return true, ("Socketed %s into your %s%s!"):format(weapon,
-		def.label, note)
+	return true, ("Socketed %s into your %s%s!"):format(def.label,
+		weapon, note)
 end
 
 core.register_chatcommand("socket", {
@@ -149,7 +167,7 @@ core.register_chatcommand("give_runes", {
 		if not player then return false, "Player not found." end
 		for key in pairs(SOCKETABLE) do
 			player:get_inventory():add_item("main",
-				core.ItemStack("craftler_rpg:" .. key))
+				make_stack("craftler_rpg:" .. key))
 		end
 		return true, ("Runes added: %s. Wield a weapon and use /socket!")
 			:format(table.concat((function()

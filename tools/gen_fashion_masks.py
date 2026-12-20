@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate fashion textures for Craftler (Milestone 28).
+"""Generate fashion textures for Relicbound (Milestone 28).
 
 Produces, under mods/craftler_fashion/textures/:
 

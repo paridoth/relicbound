@@ -4,6 +4,23 @@
 local STASH_SIZE = 48
 local META_KEY = "stash_data"
 
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor(s)
+end
+
+local function has_custom_meta(stack)
+	if stack.get_wear and stack:get_wear() > 0 then return true end
+	if stack.get_meta then
+		local m = stack:get_meta()
+		if m and m.to_table then
+			local t = m:to_table()
+			if t and t.fields and next(t.fields) ~= nil then return true end
+		end
+	end
+	return false
+end
+
 -- Live detached inventories for the current session (name -> InvRef).
 local live_stashes = {}
 
@@ -34,8 +51,9 @@ local function load_stash(name)
 	local key = stash_inv_name(name)
 	if live_stashes[key] then return end
 	local inv = core.create_detached_inventory(key, {
-		allow_take = function() return "" end,  -- taken via UI code, not players
-	})
+		allow_take = function() return 0 end, -- taken via UI code, not drag
+	}, name)
+	if inv.set_size then inv:set_size("main", STASH_SIZE) end
 	live_stashes[key] = inv
 	local raw = player:get_meta():get_string(META_KEY) or ""
 	if raw ~= "" then
@@ -43,7 +61,7 @@ local function load_stash(name)
 		if ok and type(stacks) == "table" then
 			for i = 1, math.min(STASH_SIZE, #stacks) do
 				if type(stacks[i]) == "string" and stacks[i] ~= "" then
-					inv:set_stack("main", i, core.ItemStack(stacks[i]))
+					inv:set_stack("main", i, make_stack(stacks[i]))
 				end
 			end
 		end
@@ -55,20 +73,23 @@ end
 local function stash_add_to(name, stack)
 	local key = stash_inv_name(name)
 	if not live_stashes[key] then return stack end
-	-- First: top up existing matching stacks.
-	for i = 1, STASH_SIZE do
-		local existing = live_stashes[key]:get_stack("main", i)
-		if not existing:is_empty() and existing:get_name() == stack:get_name()
-				and existing:get_count() < existing:get_stack_max() then
-			local free = existing:get_stack_max() - existing:get_count()
-			local move = math.min(free, stack:get_count())
-			if move > 0 then
-				existing:set_count(existing:get_count() + move)
-				live_stashes[key]:set_stack("main", i, existing)
-				stack:take_item(move)
-				if stack:is_empty() then
-					save_stash(name)
-					return core.ItemStack("")
+	-- First: top up existing matching plain stacks.
+	if not has_custom_meta(stack) then
+		for i = 1, STASH_SIZE do
+			local existing = live_stashes[key]:get_stack("main", i)
+			if not existing:is_empty() and existing:get_name() == stack:get_name()
+					and not has_custom_meta(existing)
+					and existing:get_count() < existing:get_stack_max() then
+				local free = existing:get_stack_max() - existing:get_count()
+				local move = math.min(free, stack:get_count())
+				if move > 0 then
+					existing:set_count(existing:get_count() + move)
+					live_stashes[key]:set_stack("main", i, existing)
+					stack:take_item(move)
+					if stack:is_empty() then
+						save_stash(name)
+						return make_stack("")
+					end
 				end
 			end
 		end
@@ -78,7 +99,7 @@ local function stash_add_to(name, stack)
 		if live_stashes[key]:get_stack("main", i):is_empty() then
 			live_stashes[key]:set_stack("main", i, stack)
 			save_stash(name)
-			return core.ItemStack("")
+			return make_stack("")
 		end
 	end
 	return stack -- vault full
@@ -133,28 +154,32 @@ local function stash_formspec(name)
 			if not stack:is_empty()
 					and (view.tab == "All" or classify(stack:get_name()) == view.tab) then
 				view.rows[#view.rows + 1] = i
+				local meta_desc = stack.get_meta and stack:get_meta():get_string("description") or ""
 				local item = core.registered_items[stack:get_name()]
-				local label = (item and item.description) or stack:get_name()
-				lines[#lines + 1] = ("%s  x%d"):format(label, stack:get_count())
+				local label = (meta_desc ~= "" and meta_desc:match("^([^\n]+)"))
+					or (item and item.description) or stack:get_name()
+				lines[#lines + 1] = core.formspec_escape(("%s  x%d"):format(label, stack:get_count()))
 			end
 		end
 	end
+	local sel = math.min(math.max(1, view.selected or 1), math.max(1, #lines))
+	view.selected = sel
 
-	local fs = "formspec_version[3]size[8,9]"
-		.. "label[0.4,0.15,Sanctuary Auto-Stash Vault — " .. core.formspec_escape(view.tab) .. "]"
+	local fs = "formspec_version[3]size[8,9.2]"
+		.. "label[0.4,0.3;Sanctuary Auto-Stash Vault — " .. core.formspec_escape(view.tab) .. "]"
 	local x = 0.4
 	for _, tab in ipairs(TABS) do
-		fs = fs .. ("button[%.2f,0.5;1.35,0.7;tab_%s;%s]"):format(
+		fs = fs .. ("button[%.2f,0.55;1.35,0.7;tab_%s;%s]"):format(
 			x, tab:lower(), core.formspec_escape(tab))
 		x = x + 1.45
 	end
 	local joined = table.concat(lines, ",")
-	fs = fs .. "textlist[0.4,1.4;7.2,5.6;stash_list;" .. core.formspec_escape(joined) .. "]"
-		.. "button[0.4,7.3;2.2,0.8;take_one;Take 1]"
-		.. "button[2.8,7.3;2.4,0.8;take_stack;Take Stack]"
-		.. "button[5.4,7.3;2.2,0.8;autostash;Auto-Stash Loot]"
-		.. "button[0.4,8.2;2.6,0.7;sort_inv;Sort Inventory]"
-		.. "label[3.2,8.35,Take from the list above, or dump/tidy below.]"
+	fs = fs .. ("textlist[0.4,1.45;7.2,5.5;stash_list;%s;%d]"):format(joined, sel)
+		.. "button[0.4,7.25;2.2,0.8;take_one;Take 1]"
+		.. "button[2.8,7.25;2.4,0.8;take_stack;Take Stack]"
+		.. "button[5.4,7.25;2.2,0.8;autostash;Auto-Stash Loot]"
+		.. "button[0.4,8.25;2.6,0.7;sort_inv;Sort Inventory]"
+		.. "label[3.2,8.6;Select an item above, or dump/tidy below.]"
 	return fs
 end
 
@@ -168,12 +193,28 @@ end
 -- Actions.
 -- ---------------------------------------------------------------------------
 
+local function parse_row(raw, fallback)
+	if type(raw) == "number" then return raw end
+	if type(raw) == "string" then
+		if core.explode_textlist_event then
+			local ev = core.explode_textlist_event(raw)
+			if ev and (ev.type == "CHG" or ev.type == "DCL") and ev.index then
+				return ev.index, ev.type == "DCL"
+			end
+		end
+		local idx = tonumber(raw:match("(%d+)$"))
+		if idx then return idx, raw:sub(1, 4) == "DCL:" end
+	end
+	return fallback
+end
+
 local function take_from_vault(player, count_fn)
 	local name = player:get_player_name()
 	return function(fields)
 		local view = views[name]
-		local row = tonumber(fields.stash_list)
-		if not view or not row or row < 1 then return end
+		if not view then return end
+		local row = parse_row(fields.stash_list, view.selected or 1)
+		if not row or row < 1 then return end
 		local slot = view.rows and view.rows[row]
 		if not slot then return end
 		local inv = live_stashes[stash_inv_name(name)]
@@ -213,7 +254,7 @@ local function auto_stash(player)
 			if not protected then
 				local leftover = stash_add_to(name, stack)
 				if leftover:is_empty() then
-					inv:set_stack("main", slot, core.ItemStack(""))
+					inv:set_stack("main", slot, make_stack(""))
 					moved = moved + 1
 				else
 					stack = leftover -- keep whatever didn't fit
@@ -230,49 +271,50 @@ local function auto_stash(player)
 	core.show_formspec(name, "craftler_core:stash_ui", stash_formspec(name))
 end
 
--- Consolidate duplicate stacks and sort the main inventory neatly by item name.
+-- Consolidate duplicate plain stacks and sort the non-hotbar or full inventory neatly.
 local function sort_inventory(player)
 	local inv = player:get_inventory()
 	if not inv then return end
 	local size = inv:get_size("main")
-	-- Gather: name -> {stacks...} preserving counts.
-	local by_name, order = {}, {}
+	local plain_counts, plain_max, specials, names = {}, {}, {}, {}
 	for slot = 1, size do
 		local stack = inv:get_stack("main", slot)
 		if not stack:is_empty() then
 			local n = stack:get_name()
-			if not by_name[n] then
-				by_name[n] = {}
-				order[#order + 1] = n
-			end
-			by_name[n][#by_name[n] + 1] = stack
-		end
-	end
-	table.sort(order)
-	local out, overflow = {}, {}
-	for _, n in ipairs(order) do
-		for _, stack in ipairs(by_name[n]) do
-			while not stack:is_empty() do
-				out[#out + 1] = stack
-				local count = stack:get_count()
-				local max = stack:get_stack_max()
-				if count > max then
-					stack:set_count(max)
-					overflow[#overflow + 1] = stack
-				else
-					break
+			if has_custom_meta(stack) or stack:get_stack_max() <= 1 then
+				specials[#specials + 1] = stack
+			else
+				if not plain_counts[n] then
+					plain_counts[n] = 0
+					plain_max[n] = math.max(1, stack:get_stack_max())
+					names[#names + 1] = n
 				end
+				plain_counts[n] = plain_counts[n] + stack:get_count()
 			end
 		end
 	end
-	for _, stack in ipairs(overflow) do
-		out[#out + 1] = stack
+	table.sort(specials, function(a, b) return a:get_name() < b:get_name() end)
+	table.sort(names)
+	local out = {}
+	for _, st in ipairs(specials) do
+		out[#out + 1] = st
+	end
+	for _, n in ipairs(names) do
+		local rem = plain_counts[n]
+		local mx = plain_max[n]
+		while rem > 0 do
+			local take = math.min(rem, mx)
+			local st = make_stack(n)
+			st:set_count(take)
+			out[#out + 1] = st
+			rem = rem - take
+		end
 	end
 	for slot = 1, size do
 		if out[slot] then
 			inv:set_stack("main", slot, out[slot])
 		else
-			inv:set_stack("main", slot, core.ItemStack(""))
+			inv:set_stack("main", slot, make_stack(""))
 		end
 	end
 	core.chat_send_player(player:get_player_name(),
@@ -296,10 +338,19 @@ end)
 core.register_on_player_receive_fields(function(player, formname, fields)
 	if formname ~= "craftler_core:stash_ui" then return end
 	local name = player:get_player_name()
-	views[name] = views[name] or {tab = "All"}
+	views[name] = views[name] or {tab = "All", selected = 1}
+	if fields.stash_list then
+		local idx, dcl = parse_row(fields.stash_list, views[name].selected)
+		if idx then views[name].selected = idx end
+		if dcl then
+			take_from_vault(player, function(stack) return stack:get_count() end)(fields)
+			return
+		end
+	end
 	for _, tab in ipairs(TABS) do
 		if fields["tab_" .. tab:lower()] then
 			views[name].tab = tab
+			views[name].selected = 1
 			core.show_formspec(name, "craftler_core:stash_ui", stash_formspec(name))
 			return
 		end
@@ -355,11 +406,21 @@ core.register_chatcommand("stash", {
 	end,
 })
 
+core.register_chatcommand("sort", {
+	description = "Consolidate and sort your main inventory neatly.",
+	func = function(name)
+		local player = core.get_player_by_name(name)
+		if not player then return false, "Player not found." end
+		sort_inventory(player)
+		return true
+	end,
+})
+
 -- Cross-mod hook: other mods can stash items for a player programmatically.
 craftler_core.stash_add_item = function(name, stackstring)
 	load_stash(name)
 	if not live_stashes[stash_inv_name(name)] then return false end
-	local left = stash_add_to(name, core.ItemStack(stackstring))
+	local left = stash_add_to(name, make_stack(stackstring))
 	return left:is_empty()
 end
 

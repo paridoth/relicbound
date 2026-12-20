@@ -12,6 +12,11 @@ local STAT_KEYS = {"might", "tech", "arcane"}
 local DEFAULT_STATS = {level = 1, xp = 0, stat_points = 0,
 	might = 1, tech = 1, arcane = 1}
 
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor(s)
+end
+
 -- Weapons whose left-click fires a bolt projectile (by item name).
 local RANGED_WEAPONS = {
 	["craftler_rpg:scrap_rifle"] = true,
@@ -115,6 +120,7 @@ local function update_hud(player)
 	local name = player:get_player_name()
 	if not hud_ids[name] then
 		hud_ids[name] = player:hud_add({
+			type = "text",
 			hud_elem_type = "text",
 			position = {x = 0, y = 0},
 			offset = {x = 40, y = 20},
@@ -132,6 +138,10 @@ end
 
 core.register_on_joinplayer(function(player)
 	update_hud(player)
+end)
+
+core.register_on_leaveplayer(function(player)
+	hud_ids[player:get_player_name()] = nil
 end)
 
 -- Keep HUDs fresh (covers level changes from other mods / meta edits).
@@ -172,25 +182,28 @@ sfinv.register_page("craftler_rpg:character", {
 			y = y + 1.0
 		end
 
-		-- Equipment readout (provided by armor.lua).
+		-- Equipment readout (provided by armor.lua), positioned in right column.
 		if rpg.get_equipped and rpg.get_total_armor then
 			local eq = rpg.get_equipped(player)
 			local function equip_label(slot)
 				local stack = eq[slot]
 				if not stack then return "(none)" end
+				local meta_desc = stack.get_meta and stack:get_meta():get_string("description") or ""
 				local reg = core.registered_items[stack:get_name()]
-				return (reg and reg.description) or stack:get_name()
+				return (meta_desc ~= "" and meta_desc:match("^([^\n]+)"))
+					or (reg and reg.description) or stack:get_name()
 			end
-			fs = fs .. ("\nlabel[0.5,%.1f;== Equipment ==]"
-				.. "\nlabel[0.5,%.1f;Head: %s]"
-				.. "\nlabel[0.5,%.1f;Chest: %s]"
-				.. "\nlabel[0.5,%.1f;Boots: %s]"
-				.. "\nlabel[0.5,%.1f;Total Armor: %d]"):format(
-				7.2,
-				8.0, equip_label("head"),
-				8.8, equip_label("chest"),
-				9.6, equip_label("boots"),
-				10.4, rpg.get_total_armor(player))
+			fs = fs .. ("\nlabel[4.3,1.2;== Equipment ==]"
+				.. "\nlabel[4.3,2.0;Head: %s]"
+				.. "\nlabel[4.3,2.8;Chest: %s]"
+				.. "\nlabel[4.3,3.6;Boots: %s]"
+				.. "\nlabel[4.3,4.4;Total Armor: %d]"
+				.. "\nlabel[0.5,6.9;Active Skills: /skill slam | emp | nova]"
+				.. "\nlabel[0.5,7.5;Rune Socketing: wield weapon + /socket]"):format(
+				core.formspec_escape(equip_label("head")),
+				core.formspec_escape(equip_label("chest")),
+				core.formspec_escape(equip_label("boots")),
+				rpg.get_total_armor(player))
 		end
 
 		return sfinv.make_formspec(player, context, fs, false)
@@ -275,8 +288,17 @@ function rpg.consume_charge(itemstack)
 	if max_uses < 1 then
 		max_uses = rpg.max_uses_for(meta:get_string("rarity"))
 	end
-	local new_wear = itemstack:add_wear(math.floor(65535 / max_uses))
-	return (new_wear == nil) or new_wear < 0 or new_wear >= 65535
+	local step = math.max(1, math.floor(65535 / max_uses))
+	if itemstack.add_wear then
+		itemstack:add_wear(step)
+	end
+	if itemstack.is_empty and itemstack:is_empty() then
+		return true
+	end
+	if itemstack.get_name and itemstack:get_name() == "" then
+		return true
+	end
+	return false
 end
 
 -- Tech weapons that the Overcharge Aura buff empowers.
@@ -304,14 +326,19 @@ core.register_entity("craftler_rpg:bolt", {
 	on_activate = function(self, staticdata)
 		self.vel = nil
 		self.life = 0
-		if type(staticdata) == "string" then
-			return
+		local sd = nil
+		if type(staticdata) == "string" and staticdata ~= "" then
+			local ok, parsed = pcall(core.deserialize, staticdata)
+			if ok and type(parsed) == "table" then sd = parsed end
+		elseif type(staticdata) == "table" then
+			sd = staticdata
 		end
-		local sd = self._staticdata
-		self.owner = (sd and sd.owner) or nil
-		self.dmg = (sd and sd.dmg) or 3
-		self.splash = (sd and sd.splash) or 0
-		self._dir = (sd and sd.dir) or {x = 0, y = 0, z = 1}
+		sd = sd or self._staticdata
+		if not sd then return end
+		self.owner = sd.owner or nil
+		self.dmg = sd.dmg or 3
+		self.splash = sd.splash or 0
+		self._dir = sd.dir or {x = 0, y = 0, z = 1}
 		-- Launch: velocity is applied per-step in on_step.
 		self.vel = true
 	end,
@@ -331,7 +358,7 @@ core.register_entity("craftler_rpg:bolt", {
 		-- Travel forward in small steps, checking for mobs along the way.
 		local step_dist = BOLT_SPEED * dtime / 3
 		for _ = 1, 3 do
-			pos = vector.add(pos, vector.multiply(self._dir or {0, 0, 1},
+			pos = vector.add(pos, vector.multiply(self._dir or {x = 0, y = 0, z = 1},
 				step_dist))
 			obj:set_pos(pos)
 
@@ -399,7 +426,11 @@ local function fire_bolt(itemstack, player)
 			"[RPG] Ghosts cannot harm creatures!")
 		return itemstack
 	end
-	local pos = player:get_eye_position()
+	local base_pos = player:get_pos()
+	if not base_pos then return itemstack end
+	local props = player.get_properties and player:get_properties()
+	local eye_h = (props and props.eye_height) or 1.5
+	local pos = {x = base_pos.x, y = base_pos.y + eye_h, z = base_pos.z}
 	local dir = player:get_look_dir()
 	pos = vector.add(pos, vector.multiply(dir, 0.6))
 
@@ -413,13 +444,16 @@ local function fire_bolt(itemstack, player)
 	-- Arcane Capacitor: magic shots splash lightning on impact.
 	local splash = (rpg.get_magic_splash and rpg.get_magic_splash(name)) or 0
 
-	core.add_entity(pos, "craftler_rpg:bolt", {
+	core.add_entity(pos, "craftler_rpg:bolt", core.serialize({
 		owner = name,
 		dmg = dmg,
 		dir = dir,
 		splash = splash,
-	})
-	rpg.consume_charge(itemstack)
+	}))
+	if rpg.consume_charge(itemstack) then
+		core.chat_send_player(name, "[RPG] Your weapon ran out of charges and shattered!")
+		return make_stack("")
+	end
 	return itemstack
 end
 

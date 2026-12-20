@@ -1,17 +1,17 @@
 #!/bin/bash
 # ===========================================================================
-# Play-Relicbound.command — macOS (M1/Apple Silicon) 1-click installer/launcher
-# for Relicbound. Double-click in Finder or run from Terminal.
+# Play-Relicbound-Mac.command — macOS (M1/Apple Silicon) 1-click installer &
+# launcher for Relicbound. Double-click in Finder or run from Terminal.
 #
 # - Ensures Luanti is installed (/Applications/Luanti.app or via Homebrew).
-# - Downloads the latest craftler main.zip into ~/Library/Application Support/
-#   minetest/games/craftler (replacing any old copy).
+# - Downloads the latest Relicbound main.zip into ~/Library/Application Support/
+#   minetest/games/relicbound (replacing any old copy).
 # - Launches Luanti with the Relicbound game selected.
 # ===========================================================================
 set -e
 
-GAME_ID="craftler"
-REPO_ZIP_URL="https://github.com/paridoth/craftler/archive/refs/heads/main.zip"
+GAME_ID="relicbound"
+REPO_ZIP_URL="https://github.com/paridoth/relicbound/archive/refs/heads/main.zip"
 MINETEST_DIR="$HOME/Library/Application Support/minetest"
 GAMES_DIR="$MINETEST_DIR/games"
 GAME_DIR="$GAMES_DIR/$GAME_ID"
@@ -54,7 +54,7 @@ if [ -z "$LUANTI_APP" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 2) Relicbound game — fetch latest main.zip and replace games/craftler.
+# 2) Relicbound game — fetch latest main.zip and replace games/relicbound.
 # ---------------------------------------------------------------------------
 echo "Installing latest Relicbound game (main branch)..."
 mkdir -p "$GAMES_DIR"

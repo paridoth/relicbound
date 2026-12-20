@@ -15,8 +15,19 @@ core.log("action", "craftler_travel loaded from " .. modpath)
 -- Asymmetric personal flight
 -- ---------------------------------------------------------------------------
 
--- Per-player flight state: {expires = os.clock(), warned = bool, stat = n}.
+-- Per-player flight state: {expires = seconds, warned = bool}.
 local flight_state = {}
+
+local function now_seconds()
+	if core.get_us_time then
+		return core.get_us_time() / 1e6
+	end
+	return os.time()
+end
+
+local function cube_tex(tex)
+	return {tex, tex, tex, tex, tex, tex}
+end
 
 ---Read a stat ("tech" or "arcane") from a player's RPG stats, defaulting to 1.
 local function get_stat(player, stat_name)
@@ -32,15 +43,20 @@ end
 ---physics_override speed/jump boost that scales with their stat.
 function travel.start_flight(player, stat_name)
 	if not player or not player:is_player() then return end
+	local name = player:get_player_name()
 	local stat = get_stat(player, stat_name)
 	local duration = 35 + stat * 2
 
-	flight_state[player:get_player_name()] = {
-		expires = os.clock() + duration,
+	flight_state[name] = {
+		expires = now_seconds() + duration,
 		warned = false,
 	}
 
-	if player.grant_player_privilege then
+	if core.get_player_privs and core.set_player_privs then
+		local privs = core.get_player_privs(name) or {}
+		privs.fly = true
+		core.set_player_privs(name, privs)
+	elseif player.grant_player_privilege then
 		player.grant_player_privilege(player, {fly = true})
 	end
 	if player.set_physics_override then
@@ -55,11 +71,16 @@ end
 ---End a flight: revoke the fly priv and reset physics to defaults.
 function travel.end_flight(name)
 	local player = core.get_player_by_name(name)
-	if not player then return end
-	if player.revoke_player_privilege then
+	if core.get_player_privs and core.set_player_privs then
+		local privs = core.get_player_privs(name)
+		if privs then
+			privs.fly = nil
+			core.set_player_privs(name, privs)
+		end
+	elseif player and player.revoke_player_privilege then
 		player:revoke_player_privilege({fly = true})
 	end
-	if player.set_physics_override then
+	if player and player.set_physics_override then
 		player:set_physics_override({speed = 1.0, jump = 1.0})
 	end
 end
@@ -77,7 +98,7 @@ core.register_globalstep(function(dtime)
 		if not player then
 			flight_state[name] = nil
 		else
-			local remaining = st.expires - os.clock()
+			local remaining = st.expires - now_seconds()
 			if remaining <= 5 and not st.warned then
 				st.warned = true
 				core.chat_send_player(name,
@@ -170,18 +191,23 @@ local RIDE_BASE = {
 
 core.register_entity("craftler_travel:hoverbike", {
 	initial_properties = merge(RIDE_BASE, {
-		textures = {"travel_hoverbike.png"},
+		textures = cube_tex("travel_hoverbike.png"),
 		visual_size = {x = 1.4, y = 0.6, z = 2.2},
 		stepheight = 1.6,
-		driver_attach_at = {x = 0, y = 1.1, z = 0},
-		max_speed_forward = 14,
-		max_speed_reverse = 5,
-		accel = 8,
-		jump_height = 4,
-		fall_speed = -9.81,
-		v = 0,
 	}),
+	driver_attach_at = {x = 0, y = 1.1, z = 0},
+	player_rotation = {x = 0, y = 0, z = 0},
+	max_speed_forward = 14,
+	max_speed_reverse = 5,
+	accel = 8,
+	jump_height = 4,
+	fall_speed = -9.81,
+	rotate = 0,
+	v = 0,
+	standing_on = "air",
+	set_animation = function() end,
 	on_activate = function(self)
+		self.v = 0
 		self.object:set_acceleration({x = 0, y = -9.81, z = 0})
 	end,
 	on_rightclick = function(self, clicker)
@@ -193,19 +219,31 @@ core.register_entity("craftler_travel:hoverbike", {
 		mobs.attach(self, clicker)
 	end,
 	on_step = function(self, dtime)
+		local p = self.object and self.object:get_pos()
+		if p then
+			local below = core.get_node_or_nil({
+				x = math.floor(p.x + 0.5),
+				y = math.floor(p.y - 0.6),
+				z = math.floor(p.z + 0.5),
+			})
+			self.standing_on = (below and below.name) or "air"
+		end
 		mobs.drive(self, nil, nil, false, dtime)
 	end,
 })
 
 core.register_entity("craftler_travel:aether_steed", {
 	initial_properties = merge(RIDE_BASE, {
-		textures = {"travel_aether_steed.png"},
+		textures = cube_tex("travel_aether_steed.png"),
 		visual_size = {x = 1.0, y = 1.2, z = 2.0},
 		stepheight = 1.6,
-		driver_attach_at = {x = 0, y = 1.3, z = 0},
-		max_speed_forward = 14,
-		v = 0,
 	}),
+	driver_attach_at = {x = 0, y = 1.3, z = 0},
+	player_rotation = {x = 0, y = 0, z = 0},
+	max_speed_forward = 14,
+	rotate = 0,
+	v = 0,
+	set_animation = function() end,
 	on_rightclick = function(self, clicker)
 		if not clicker or not clicker:is_player() then return end
 		if clicker:get_attach() == self.object then
@@ -215,7 +253,10 @@ core.register_entity("craftler_travel:aether_steed", {
 		mobs.attach(self, clicker)
 	end,
 	on_step = function(self, dtime)
-		-- Flying mount: speed passed straight through to mobs.fly.
+		if not self.driver and self.object then
+			self.object:set_velocity({x = 0, y = 0, z = 0})
+			return
+		end
 		mobs.fly(self, dtime, 14, nil, nil, nil, nil)
 	end,
 })
@@ -245,12 +286,32 @@ core.register_craftitem("craftler_travel:steed_sigil", {
 	end,
 })
 
+core.register_craft({
+	output = "craftler_travel:hoverbike_key",
+	recipe = {
+		{"", "craftler_structures:glow_core", ""},
+		{"craftler_structures:rusted_metal", "craftler_core:scrap",
+			"craftler_structures:rusted_metal"},
+		{"craftler_core:scrap", "", "craftler_core:scrap"},
+	},
+})
+
+core.register_craft({
+	output = "craftler_travel:steed_sigil",
+	recipe = {
+		{"", "craftler_core:rad_crystal", ""},
+		{"craftler_structures:ruin_stone", "craftler_structures:glow_core",
+			"craftler_structures:ruin_stone"},
+		{"", "craftler_structures:ruin_stone", ""},
+	},
+})
+
 -- ---------------------------------------------------------------------------
 -- Commands
 -- ---------------------------------------------------------------------------
 
 core.register_chatcommand("give_travel", {
-	description = "Give all Craftler travel items (flight gear, keys, sigils).",
+	description = "Give all Relicbound travel items (flight gear, keys, sigils).",
 	func = function(name)
 		local player = core.get_player_by_name(name)
 		if not player then return false, "Player not found." end

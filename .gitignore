@@ -10,3 +10,6 @@
 *.bak.pi-live.log
 .pi-prompt.txt
 .pi-live.log
+
+__pycache__/
+*.pyc

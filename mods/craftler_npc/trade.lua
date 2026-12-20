@@ -145,13 +145,16 @@ local function upgrade_wielded(player)
 	local stack = player:get_wielded_item()
 	if not stack or stack:is_empty() then return nil, "wield nothing" end
 	local meta = stack:get_meta()
-	local bonus = meta:get_int("bonus_dmg") + 1
+	local bonus = meta:get_int("bonus_dmg") + 2
 	meta:set_int("bonus_dmg", bonus)
 	local reg = core.registered_items[stack:get_name()]
-	local base_desc = (reg and reg.description) or "Weapon"
-	-- Strip any pre-existing "(+N DMG)" suffix before re-annotating.
-	base_desc = base_desc:gsub("%s*%(%+%d+ DMG%)", "")
-	meta:set_string("description", ("%s (+%d DMG)"):format(base_desc, bonus))
+	local existing = meta:get_string("description")
+	local base_desc = (existing ~= "" and existing)
+		or (reg and reg.description) or "Weapon"
+	-- Strip any pre-existing "(+N DMG)" suffix on the first line before re-annotating.
+	local first, rest = base_desc:match("^([^\n]+)(.*)$")
+	first = (first or base_desc):gsub("%s*%(%+%d+ DMG%)", "")
+	meta:set_string("description", ("%s (+%d DMG)%s"):format(first, bonus, rest or ""))
 	player:set_wielded_item(stack)
 	return stack:get_name(), bonus
 end
@@ -264,13 +267,14 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 		core.chat_send_player(name, ("%s sells you a Scrap Pickaxe."):format(p.name))
 		add_memory(npc, ("Sold a pickaxe to %s"):format(name))
 	elseif action == "upgrade" then
-		local item_name, bonus = upgrade_wielded(player)
-		if not item_name then
+		local wielded = player:get_wielded_item()
+		if not wielded or wielded:is_empty() then
 			core.chat_send_player(name, "Wield the weapon you want upgraded first!")
 			return
 		end
 		if not take_scrap(player, cost) then return end
-		core.chat_send_player(name, ("%s upgrades your weapon! +%d DMG."):format(
+		local _, bonus = upgrade_wielded(player)
+		core.chat_send_player(name, ("%s upgrades your weapon! Total bonus: +%d DMG."):format(
 			p.name or "The smith", bonus))
 		add_memory(npc, ("Upgraded %s's weapon"):format(name))
 	elseif action == "tonic" then

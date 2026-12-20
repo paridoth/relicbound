@@ -1,4 +1,4 @@
--- craftler_factions: faction diplomacy and reputation for Craftler
+-- craftler_factions: faction diplomacy and reputation for Relicbound
 -- Tracks per-player reputation (-100..100) with each world faction,
 -- simulates inter-faction diplomacy over time (persisted in mod storage),
 -- shares rep gains/losses with nearby co-op allies, hunts bounty patrols
@@ -57,6 +57,21 @@ function craftler_factions.add_rep(player_name, faction_id, delta)
 
 	return rep
 end
+
+-- Seed new players' starting reputation from each faction's narrative archetype.
+core.register_on_newplayer(function(player)
+	if not player or not craftler_lore or not craftler_lore.get_world then return end
+	local meta = player:get_meta()
+	if meta:get_int("factions_seeded") == 1 then return end
+	meta:set_int("factions_seeded", 1)
+	local world = craftler_lore.get_world()
+	for _, fac in ipairs(world.factions or {}) do
+		local disp = tonumber(fac.starting_disposition) or 0
+		if disp ~= 0 then
+			meta:set_int(META_PREFIX .. fac.id, disp)
+		end
+	end
+end)
 
 ---Maps a reputation score to a diplomatic stance.
 function craftler_factions.get_stance(rep)
@@ -135,12 +150,26 @@ function craftler_factions.simulate_turn()
 			:format(fa.name, fb.name)
 	end
 
-	world.events[#world.events + 1] = {
+	local ev = {
+		year = 200 + #world.events,
 		date = os.date("%Y-%m-%d"),
+		epoch = "Wasteland Age",
 		title = headline,
-		text = ("Relations between the %s and the %s shift to %s."):format(
+		text = ("Relations between %s and %s shift to %s."):format(
 			fa.name, fb.name, next_state),
 	}
+	if craftler_lore.append_event and craftler_lore.get_world() ~= world then
+		craftler_lore.append_event(ev)
+	else
+		world.events[#world.events + 1] = ev
+		if craftler_lore.append_event then
+			-- Persist if backed by mod_storage without duplicating in-place table.
+			local check = craftler_lore.get_world()
+			if check ~= world then
+				craftler_lore.append_event(ev)
+			end
+		end
+	end
 
 	core.chat_send_all(headline)
 end
@@ -234,10 +263,23 @@ end
 ---Gift handler: spends scrap for reputation with a faction.
 local function gift_faction(player, faction_id)
 	local inv = player:get_inventory()
-	if not inv or not inv.remove_item then return end
-	if inv:remove_item("main", "craftler_core:scrap " .. GIFT_SCRAP_COST) then
-		craftler_factions.add_rep(player:get_player_name(), faction_id, GIFT_REP_DELTA)
+	if not inv or not inv.contains_item or not inv.remove_item then return false end
+	local cost_stack = "craftler_core:scrap " .. GIFT_SCRAP_COST
+	if not inv:contains_item("main", cost_stack) then
+		core.chat_send_player(player:get_player_name(),
+			("You need %d Salvaged Scrap to send a diplomatic gift."):format(GIFT_SCRAP_COST))
+		return false
 	end
+	local removed = inv:remove_item("main", cost_stack)
+	if removed and (not removed.is_empty or not removed:is_empty()) then
+		local new_rep = craftler_factions.add_rep(
+			player:get_player_name(), faction_id, GIFT_REP_DELTA)
+		core.chat_send_player(player:get_player_name(),
+			("Diplomatic gift accepted! Standing is now %d (%s).")
+			:format(new_rep or 0, craftler_factions.get_stance(new_rep or 0)))
+		return true
+	end
+	return false
 end
 
 sfinv.register_page("craftler_factions:diplomacy", {
@@ -248,7 +290,6 @@ sfinv.register_page("craftler_factions:diplomacy", {
 
 		local lines = {
 			"== Active Diplomacy ==",
-			"",
 		}
 		local active = active_wars_alliances()
 		if #active == 0 then
@@ -262,43 +303,37 @@ sfinv.register_page("craftler_factions:diplomacy", {
 		lines[#lines + 1] = "== Faction Contacts =="
 
 		local buttons = {}
-		for _, fac in ipairs(world.factions) do
+		for idx, fac in ipairs(world.factions) do
 			local rep = craftler_factions.get_rep(player_name, fac.id)
 			local stance = craftler_factions.get_stance(rep)
-			lines[#lines + 1] = ("• %s — %s"):format(fac.name, fac.ideology)
-			lines[#lines + 1] = ("  Leader: %s"):format(fac.leader)
+			lines[#lines + 1] = ("[%d] %s — %s"):format(idx, fac.name, fac.ideology)
+			lines[#lines + 1] = ("  Leader: %s | Archetype: %s"):format(
+				fac.leader, fac.archetype or "faction")
 			lines[#lines + 1] = ("  Ethos: %s"):format(fac.ethos)
 			lines[#lines + 1] = ("  Your reputation: %d (%s)"):format(rep, stance)
 			lines[#lines + 1] = ""
-		end
 
-		-- Gift buttons run vertically down the right-hand column.
-		for idx, fac in ipairs(world.factions) do
-			local y = 0.5 + (idx - 1) * 2.6
-			buttons[#buttons + 1] = ("button[7.8,%s;2.4,0.9;gift_%s;Gift %d Scrap (+%d Rep)]")
-				:format(tostring(y), fac.id, GIFT_SCRAP_COST, GIFT_REP_DELTA)
+			local y = 0.6 + (idx - 1) * 1.85
+			buttons[#buttons + 1] = ("button[5.35,%.2f;2.55,0.85;gift_%s;Gift [%d] (%d Scrap)]")
+				:format(y, fac.id, idx, GIFT_SCRAP_COST)
 		end
 
 		local text = table.concat(lines, "\n")
 		return sfinv.make_formspec(player, context,
-			"textarea[0.3,0.4;7.4,10.2;;Factions;"
+			"textarea[0.25,0.35;5.15,8.0;;Factions;"
 			.. core.formspec_escape(text) .. "]"
 			.. table.concat(buttons), false)
 	end,
-})
-
--- Gift buttons dispatch through the global field callback (the page itself
--- is stateless; the formspec is simply re-rendered after a gift).
-core.register_on_player_receive_fields(function(player, formname, fields)
-	if formname ~= "craftler_factions:diplomacy" then return end
-	for field in pairs(fields or {}) do
-		local faction_id = field:match("^gift_(.+)$")
-		if faction_id then
-			gift_faction(player, faction_id)
-			sfinv.set_player_inventory_formspec(player, "craftler_factions:diplomacy")
-			return true
+	on_player_receive_fields = function(self, player, context, fields)
+		for field in pairs(fields or {}) do
+			local faction_id = field:match("^gift_(.+)$")
+			if faction_id then
+				gift_faction(player, faction_id)
+				sfinv.set_player_inventory_formspec(player, context)
+				return
+			end
 		end
-	end
-end)
+	end,
+})
 
 core.log("action", "craftler_factions loaded")

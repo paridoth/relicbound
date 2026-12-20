@@ -32,7 +32,7 @@ def read_key_from_env_file(path: pathlib.Path) -> str:
 def build_system_prompt(persona: dict) -> str:
     """Mirror of Generator.build_system_prompt in generator.lua."""
     return " ".join([
-        f"You are {persona['name']}, a {persona['role']} in the world of Craftler.",
+        f"You are {persona['name']}, a {persona['role']} in the world of Relicbound.",
         "Personality: you are {} and {}.".format(
             persona["traits"][0], persona["traits"][1]),
         f"Speech style: you {persona['speech_style']}.",

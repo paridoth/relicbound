@@ -15,6 +15,24 @@ local SCRAP = "craftler_core:scrap"
 local RAD_CRYSTAL = "craftler_core:rad_crystal"
 local BUFF_TIME = 20 -- seconds
 
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor(s)
+end
+
+local HOSTILE_PREFIXES = {"craftler_rpg:", "mobs_monster:"}
+
+local function is_hostile_obj(obj)
+	if not obj or obj:is_player() then return false end
+	local ent = obj.get_luaentity and obj:get_luaentity()
+	local name = ent and ent.name
+	if type(name) ~= "string" then return false end
+	for _, p in ipairs(HOSTILE_PREFIXES) do
+		if name:sub(1, #p) == p then return true end
+	end
+	return false
+end
+
 -- ---------------------------------------------------------------------------
 -- Buff bookkeeping (player name -> expiry timestamp)
 -- ---------------------------------------------------------------------------
@@ -117,7 +135,7 @@ local function count_item(player, name)
 	local inv = player:get_inventory()
 	if not inv then return 0 end
 	local n = 0
-	for _, stack in ipairs(inv:get_main_list()) do
+	for _, stack in ipairs(inv:get_list("main") or {}) do
 		if stack:get_name() == name then
 			n = n + stack:get_count()
 		end
@@ -146,6 +164,8 @@ local ALTAR_RECIPES = {
 		give = "craftler_rpg:xp_elixir"},
 	altar_overcharge = {label = "Overcharge Aura (spell)", scrap = 5,
 		crystal = 2, give = "craftler_rpg:spell_overcharge"},
+	altar_capacitor = {label = "Arcane Capacitor", scrap = 5,
+		crystal = 2, give = "craftler_rpg:tech_capacitor"},
 }
 
 local function altar_formspec(player)
@@ -155,11 +175,11 @@ local function altar_formspec(player)
 		("label[0.5,1.1;Scrap: %d  Rad Crystal: %d]")
 			:format(count_item(player, SCRAP),
 				count_item(player, RAD_CRYSTAL)) ..
-		"button[0.5,2.0;6,1;altar_staff;Arcane Staff (6 scrap + 1 crystal)]" ..
-		"button[0.5,3.2;6,1;altar_tome;Tome of Aether Flight (3 scrap + 2 crystal)]" ..
-		"button[0.5,4.4;6,1;altar_elixir;Lore Elixir (4 scrap)]" ..
-		"button[0.5,5.6;6,1;altar_overcharge;Overcharge Aura spell "
-		.. "(5 scrap + 2 crystal)]")
+		"button[0.5,1.9;6.5,0.95;altar_staff;Arcane Staff (6 scrap + 1 crystal)]" ..
+		"button[0.5,3.0;6.5,0.95;altar_tome;Tome of Aether Flight (3 scrap + 2 crystal)]" ..
+		"button[0.5,4.1;6.5,0.95;altar_elixir;Lore Elixir (4 scrap)]" ..
+		"button[0.5,5.2;6.5,0.95;altar_overcharge;Overcharge Aura spell (5 scrap + 2 crystal)]" ..
+		"button[0.5,6.3;6.5,0.95;altar_capacitor;Arcane Capacitor (5 scrap + 2 crystal)]")
 end
 
 core.register_node("craftler_rpg:arcane_altar", {
@@ -169,47 +189,50 @@ core.register_node("craftler_rpg:arcane_altar", {
 	groups = {cracky = 2, oddly_breakable_by_hand = 1},
 	light_source = 7,
 
-	on_rightclick = function(pos, node, clicker)
+	on_rightclick = function(_pos, _node, clicker)
 		if clicker and clicker:is_player() then
 			core.show_formspec(clicker:get_player_name(),
 				"craftler_rpg:altar", altar_formspec(clicker))
 		end
 	end,
-
-	on_receive_fields = function(pos, node, formname, fields, player)
-		if formname ~= "craftler_rpg:altar" then return end
-		if not player or not player:is_player() then return end
-		local name = player:get_player_name()
-		local refreshed = false
-		for field, recipe in pairs(ALTAR_RECIPES) do
-			if fields[field] then
-				local inv = player:get_inventory()
-				if count_item(player, SCRAP) < recipe.scrap
-						or count_item(player, RAD_CRYSTAL) < recipe.crystal then
-					core.chat_send_player(name,
-						"The altar flickers — not enough materials!")
-				else
-					local stack = core.ItemStack(recipe.give)
-					if not stack or not inv:room_for_item("main", stack) then
-						core.chat_send_player(name,
-							"The altar refuses: unknown item or full pack!")
-					elseif take_item(player, SCRAP, recipe.scrap)
-							and take_item(player, RAD_CRYSTAL, recipe.crystal) then
-						inv:add_item("main", stack)
-						core.chat_send_player(name,
-							("The altar hums; you receive a %s.")
-							:format(recipe.label))
-					end
-				end
-				refreshed = true
-			end
-		end
-		if refreshed then
-			core.show_formspec(name, "craftler_rpg:altar",
-				altar_formspec(player))
-		end
-	end,
 })
+
+core.register_on_player_receive_fields(function(player, formname, fields)
+	if formname ~= "craftler_rpg:altar" then return end
+	if not player or not player:is_player() then return end
+	local name = player:get_player_name()
+	local refreshed = false
+	for field, recipe in pairs(ALTAR_RECIPES) do
+		if fields[field] then
+			local inv = player:get_inventory()
+			if count_item(player, SCRAP) < recipe.scrap
+					or count_item(player, RAD_CRYSTAL) < recipe.crystal then
+				core.chat_send_player(name,
+					"The altar flickers — not enough materials!")
+			elseif not core.registered_items[recipe.give] then
+				core.chat_send_player(name,
+					"The altar refuses: item module not loaded!")
+			else
+				local stack = make_stack(recipe.give)
+				if not stack or not inv:room_for_item("main", stack) then
+					core.chat_send_player(name,
+						"The altar refuses: your pack is full!")
+				elseif take_item(player, SCRAP, recipe.scrap)
+						and take_item(player, RAD_CRYSTAL, recipe.crystal) then
+					inv:add_item("main", stack)
+					core.chat_send_player(name,
+						("The altar hums; you receive a %s.")
+						:format(recipe.label))
+				end
+			end
+			refreshed = true
+		end
+	end
+	if refreshed then
+		core.show_formspec(name, "craftler_rpg:altar",
+			altar_formspec(player))
+	end
+end)
 
 -- ---------------------------------------------------------------------------
 -- Tesla Defense Turret (zaps hostiles every 2s via node timer + ABM)
@@ -221,10 +244,10 @@ local function turret_zap(pos)
 		return
 	end
 
-	-- Nearest non-player mob within 12 blocks.
+	-- Nearest hostile mob within 12 blocks (never zaps friendly villagers/pets/livestock).
 	local best, best_dist
 	for _, obj in ipairs(core.get_objects_inside_radius(pos, 12)) do
-		if obj and not obj:is_player() and (obj:get_hp() or 0) > 0 then
+		if is_hostile_obj(obj) and (obj:get_hp() or 0) > 0 then
 			local opos = obj:get_pos()
 			if opos then
 				local dist = vector.distance(pos, opos)
@@ -238,17 +261,20 @@ local function turret_zap(pos)
 
 	-- 8 damage while an Overcharge Aura is active near the turret, else 5.
 	local dmg = 5
+	local nearest_player
 	for _, p in ipairs(core.get_connected_players()) do
+		nearest_player = nearest_player or p
 		if rpg.is_overcharged and rpg.is_overcharged(p:get_player_name()) then
 			local ppos = p:get_pos()
 			if ppos and vector.distance(pos, ppos) <= 24 then
 				dmg = 8
+				nearest_player = p
 				break
 			end
 		end
 	end
 
-	best:punch(nil, 1.0, {full_punch_interval = 1.0,
+	best:punch(nearest_player or best, 1.0, {full_punch_interval = 1.0,
 		damage_groups = {fleshy = dmg}})
 	core.add_particle({
 		pos = vector.add(pos, {x = 0, y = 0.5, z = 0}),
@@ -304,7 +330,7 @@ core.register_craft({
 	recipe = {
 		{"craftler_core:scrap", "craftler_core:rad_crystal", "craftler_core:scrap"},
 		{"craftler_core:scrap", "craftler_core:cobble", "craftler_core:scrap"},
-		{"craftler_core:cobble", "craftler_core:mese_crystal", "craftler_core:cobble"},
+		{"craftler_core:cobble", "craftler_structures:glow_core", "craftler_core:cobble"},
 	},
 })
 

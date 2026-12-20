@@ -171,6 +171,7 @@ function Generator.build_system_prompt(persona, extra_ctx)
 	parts[#parts + 1] = "You may optionally append exactly one action tag at the very end "
 		.. "of a reply when appropriate: [REP +5] or [REP -5] to adjust the player's "
 		.. "standing with your faction, [SHARE_LORE] to share a piece of world lore, "
+		.. "[OFFER_QUEST] if the player asks for work, a bounty, or a quest, "
 		.. "[RECRUIT] only if the player asks you to team up and their stance toward "
 		.. "you is Friendly or Allied, or one movement/goal tag when the moment fits: "
 		.. "[EXPLORE] to set out wandering, [DELVE] to delve with the player, [GUARD] "

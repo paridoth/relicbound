@@ -5,6 +5,18 @@
 
 local rpg = craftler_rpg
 
+local function make_stack(s)
+	local ctor = rawget(_G, "ItemStack") or core.ItemStack
+	return ctor(s)
+end
+
+local function now_seconds()
+	if core.get_us_time then
+		return core.get_us_time() / 1e6
+	end
+	return os.time()
+end
+
 -- [player name] = { [skill key] = ready-at time }
 local cooldowns = {}
 
@@ -77,7 +89,7 @@ local function cast_skill(key, player)
 	if craftler_core and craftler_core.is_ghost(name) then
 		return false, "Ghosts cannot harm creatures!"
 	end
-	local now = os.clock()
+	local now = now_seconds()
 	cooldowns[name] = cooldowns[name] or {}
 	local until_time = cooldowns[name][key] or 0
 	if now < until_time then
@@ -154,15 +166,30 @@ end
 -- Chat commands
 -- ---------------------------------------------------------------------------
 
+local CAST_ALIASES = {
+	cleave = "slam",
+	turret = "emp",
+	ward = "nova",
+}
+
+local function run_skill_cmd(name, param)
+	local player = core.get_player_by_name(name)
+	if not player then return false, "Player not found." end
+	local key = ((param or ""):match("^(%a+)") or ""):lower()
+	key = CAST_ALIASES[key] or key
+	return cast_skill(key, player)
+end
+
 core.register_chatcommand("skill", {
 	description = "Cast an active skill (slam, emp, nova)",
 	params = "<slam|emp|nova>",
-	func = function(name, param)
-		local player = core.get_player_by_name(name)
-		if not player then return false, "Player not found." end
-		param = param:match("^(%a+)") or ""
-		return cast_skill(param, player)
-	end,
+	func = run_skill_cmd,
+})
+
+core.register_chatcommand("cast", {
+	description = "Alias for /skill (slam, emp, nova)",
+	params = "<slam|emp|nova>",
+	func = run_skill_cmd,
 })
 
 core.register_chatcommand("give_skills", {
@@ -171,7 +198,7 @@ core.register_chatcommand("give_skills", {
 		local player = core.get_player_by_name(name)
 		if not player then return false, "Player not found." end
 		for _, skill in pairs(SKILLS) do
-			player:get_inventory():add_item("main", core.ItemStack(skill.item))
+			player:get_inventory():add_item("main", make_stack(skill.item))
 		end
 		return true, "Skill scrolls added to your inventory."
 	end,

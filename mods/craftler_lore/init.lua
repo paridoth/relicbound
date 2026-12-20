@@ -1,4 +1,4 @@
--- craftler_lore: procedural world pre-history and chronicle for Craftler
+-- craftler_lore: procedural world pre-history and chronicle for Relicbound
 -- Generates a one-time, per-world deterministic history (persisted in mod
 -- storage) and exposes it via Lua API, an sfinv page, and a chat command.
 
@@ -110,7 +110,7 @@ local function generate_world()
 	end
 
 	-- Cataclysm ----------------------------------------------------------
-	local cataclysm_year = rng(110, 165)
+	local cataclysm_year = rng:next(110, 165)
 	local cataclysm_name = "The " .. pick(rng, CATAclySM_ADJ) .. " "
 		.. pick(rng, CATAclySM_NOUN)
 	local cataclysm = {
@@ -130,20 +130,20 @@ local function generate_world()
 	local truce_signer = gen_person_name_unique(rng, used_names)
 
 	local events = {
-		{ year = rng(5, 25), title = "Founding of the First Settlement",
+		{ year = rng:next(5, 25), title = "Founding of the First Settlement",
 			text = ("Survivors of the collapse-era shelters gather beneath the "
 				.. "ridgeline; %s raises the first bulkhead of what will become "
 				.. "%s.")
 				:format(founder_name, war_faction.name) },
-		{ year = rng(60, 85), title = "The Scrap Riots",
+		{ year = rng:next(60, 85), title = "The Scrap Riots",
 			text = ("A decade of famine over salvaged tech sparks riots in the "
 				.. "lower works; %s is blamed and exiles into the wastes.")
 				:format(riot_outcast) },
-		{ year = rng(90, 105), title = "The Long Caravan Age",
+		{ year = rng:next(90, 105), title = "The Long Caravan Age",
 			text = ("%s opens trade routes through the ash flats, growing rich "
 				.. "on filters, seeds, and pre-collapse alloys.")
 				:format(rival_faction.name) },
-		{ year = rng(95, math.max(96, cataclysm_year - 1)),
+		{ year = rng:next(95, math.max(96, cataclysm_year - 1)),
 			title = "The War of the Broken Seal",
 			text = ("%s breaks the old water-accord and marches on the terraces; %s answers "
 				.. "with sealed-door siegecraft. Two generations grow up in "
@@ -151,12 +151,12 @@ local function generate_world()
 				:format(war_faction.name, rival_faction.name) },
 		{ year = cataclysm_year, title = cataclysm_name,
 			text = cataclysm.summary },
-		{ year = math.min(cataclysm_year + rng(1, 8), 190),
+		{ year = math.min(cataclysm_year + rng:next(1, 8), 190),
 			title = "The Truce of Dimmed Lamps",
 			text = ("Exhausted and plague-stricken, %s signs the Truce of Dimmed "
 				.. "Lamps, ending the war and founding the shared watch.")
 				:format(truce_signer) },
-		{ year = rng(math.min(cataclysm_year + 20, 175), 195),
+		{ year = rng:next(math.min(cataclysm_year + 20, 175), 195),
 			title = "The Loss of the Keystone Relic",
 			text = ("During a border raid gone wrong, the keystone relic that once "
 				.. "stabilized the deep shelters vanishes; its faction denies it "
@@ -210,7 +210,7 @@ local function generate_world()
 
 	-- Secrets: three procedural mysteries/rumors, each tying a named secret
 	-- to a site and a breadcrumb hint.
-	local SITES = { "Sunken Observatory", "Skyrim Barrow",
+	local SITES = { "Sunken Observatory", "Sky Barrow",
 		"Liminal Backrooms", "Monolith Void" }
 	local SECRET_NAMES = {
 		"The Ninth Vault Key", "The Whispering Frequency",
@@ -275,6 +275,15 @@ end
 --- Returns the world chronicle table.
 function craftler_lore.get_world()
 	return get_world()
+end
+
+--- Appends a dynamic event to the chronicle and persists it in mod storage.
+function craftler_lore.append_event(ev)
+	if type(ev) ~= "table" then return end
+	local w = craftler_lore.get_world()
+	w.events = w.events or {}
+	w.events[#w.events + 1] = ev
+	storage:set_string("chronicle", core.serialize(w))
 end
 
 --- Returns a concise plain-text summary suitable for LLM NPC system prompts.
@@ -343,9 +352,10 @@ sfinv.register_page("craftler_lore:chronicle", {
 		end
 		lines[#lines + 1] = "== Timeline =="
 		for _, ev in ipairs(w.events) do
-			lines[#lines + 1] = ("Year %3d [%s] — %s")
-				:format(ev.year, ev.epoch or "?", ev.title)
-			lines[#lines + 1] = "   " .. ev.text
+			local yr = ev.year and ("%3d"):format(ev.year) or tostring(ev.date or "200+")
+			lines[#lines + 1] = ("Year %s [%s] — %s")
+				:format(yr, ev.epoch or "Wasteland Age", ev.title)
+			lines[#lines + 1] = "   " .. (ev.text or "")
 		end
 		if w.secrets and #w.secrets > 0 then
 			lines[#lines + 1] = ""
@@ -370,7 +380,7 @@ sfinv.register_page("craftler_lore:chronicle", {
 		local text = table.concat(lines, "\n")
 		-- formspec_escape so user-visible text cannot break the formspec.
 		return sfinv.make_formspec(player, context,
-			"textarea[0.3,0.4;9.4,8.6;;Chronicle;"
+			"textarea[0.3,0.3;7.8,8.0;;Chronicle;"
 			.. core.formspec_escape(text) .. "]", false)
 	end,
 })
@@ -386,9 +396,8 @@ core.register_chatcommand("lore", {
 		if param == "full" then
 			local player = core.get_player_by_name(name)
 			if player then
-				sfinv.set_player_inventory_formspec(player,
-					"craftler_lore:chronicle")
-				return true, "Opening the Chronicle…"
+				sfinv.set_page(player, "craftler_lore:chronicle")
+				return true, "Opening the Chronicle (press I to view your inventory tabs)…"
 			end
 		end
 		return true, craftler_lore.get_prompt_summary()

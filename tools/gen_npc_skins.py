@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate 6 distinct NPC skin variants for Craftler (Milestone 17).
+"""Generate 6 distinct NPC skin variants for Relicbound (Milestone 17).
 
 Reads mods/craftler_npc/textures/character.png (base 64x32 UV layout) and
 paints clothing overlays onto copies of it, producing:

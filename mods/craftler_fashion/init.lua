@@ -58,14 +58,19 @@ local function apply_outfit(player, base, shirt_hex, pants_hex, visor_hex)
 	set_player_texture(player, tex)
 end
 
+local SKIN_BY_LABEL = {}
+local SKIN_LABELS = {}
+for _, skin in ipairs(BASE_SKINS) do
+	local pretty = skin:gsub("%.png$", ""):gsub("^npc_skin_", "")
+	pretty = pretty:sub(1, 1):upper() .. pretty:sub(2)
+	SKIN_BY_LABEL[pretty] = skin
+	SKIN_BY_LABEL[skin] = skin
+	SKIN_LABELS[#SKIN_LABELS + 1] = pretty
+end
+
 ---Resolve a chosen outfit (dropdown fields) into hex colors + skin file.
 local function resolve_choice(fields)
-	local base = BASE_SKINS[1]
-	if fields.base_style and fields.base_style ~= "" then
-		for _, skin in ipairs(BASE_SKINS) do
-			if skin == fields.base_style then base = skin break end
-		end
-	end
+	local base = SKIN_BY_LABEL[fields.base_style or ""] or BASE_SKINS[1]
 	return base,
 		HEX_BY_LABEL[fields.shirt] or "#c0392b",
 		HEX_BY_LABEL[fields.pants] or "#2c3e50",
@@ -78,32 +83,36 @@ end
 
 local function base_items()
 	local out = {}
-	for _, skin in ipairs(BASE_SKINS) do
-		local pretty = skin:gsub("%.png$", ""):gsub("^npc_skin_", "")
-		out[#out + 1] = core.formspec_escape(pretty) .. "," .. skin
+	for _, pretty in ipairs(SKIN_LABELS) do
+		out[#out + 1] = core.formspec_escape(pretty)
 	end
-	return table.concat(out, ";")
+	return table.concat(out, ",")
 end
 
-local function color_dropdown(name)
+local function color_dropdown(x, y, name, selected)
 	local items = {}
 	for _, preset in ipairs(COLOR_PRESETS) do
 		items[#items + 1] = core.formspec_escape(preset.label)
 	end
-	return "dropdown[" .. name .. ";" .. table.concat(items, ";") .. "]"
+	return ("dropdown[%.2f,%.2f;3.0,0.8;%s;%s;%d]"):format(
+		x, y, name, table.concat(items, ","), selected or 1)
 end
 
 local FORMSPEC_NAME = "craftler_fashion:designer"
 
 local function designer_formspec()
 	return "formspec_version[3]"
-		.. "size[7,5;"
-		.. "label[0.4,0.3;Wardrobe Designer — pick your look]"
-		.. "dropdown[0.5,1;3.2;Base Style;" .. base_items() .. "]"
-		.. "label[0.5,2.3;Shirt Color]" .. color_dropdown("shirt")
-		.. "label[4,2.3;Pants Color]" .. color_dropdown("pants")
-		.. "label[0.5,3.1;Visor Color]" .. color_dropdown("visor")
-		.. "button[1.75,4;3.5,1;apply;Apply Outfit]"
+		.. "size[7.4,5.8]"
+		.. "label[0.4,0.4;Wardrobe Designer — pick your Relicbound look]"
+		.. "label[0.4,0.95;Base Style]"
+		.. "dropdown[0.4,1.2;3.0,0.8;base_style;" .. base_items() .. ";1]"
+		.. "label[3.9,0.95;Visor Accent]"
+		.. color_dropdown(3.9, 1.2, "visor", 4)
+		.. "label[0.4,2.45;Shirt Color]"
+		.. color_dropdown(0.4, 2.7, "shirt", 1)
+		.. "label[3.9,2.45;Pants Color]"
+		.. color_dropdown(3.9, 2.7, "pants", 6)
+		.. "button[1.95,4.3;3.5,1.0;apply;Apply Outfit]"
 end
 
 core.register_on_player_receive_fields(function(player, formname, fields)
