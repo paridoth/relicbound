@@ -3,6 +3,7 @@
 
 local modname = core.get_current_modname()
 local Structures = dofile(core.get_modpath(modname) .. "/generator.lua")
+local Cities = dofile(core.get_modpath(modname) .. "/cities.lua")
 
 core.log("action", "craftler_structures loaded from "
 	.. core.get_modpath(modname))
@@ -107,6 +108,31 @@ core.register_node("craftler_structures:vent", {
 	groups = {cracky = 2, metal = 1, oddly_breakable_by_hand = 2},
 })
 
+core.register_node("craftler_structures:rusted_pillar", {
+	description = "Rusted Support Pillar",
+	tiles = {"craftler_rusted_metal.png"},
+	groups = {cracky = 1, metal = 1, pillar_vertical = 1},
+})
+
+core.register_node("craftler_structures:console", {
+	description = "Salvaged Console Terminal",
+	tiles = {"craftler_console.png"},
+	height = 24 / 64,
+	sellection_box = false,
+	light_source = 8,
+	paramtype2 = "facedir",
+	paramtype = "wallmounted",
+	node_box = {type = "wallmounted", top_y = 0.5, bottom_y = -0.49},
+	groups = {cracky = 2, oddly_breakable_by_hand = 2,
+		attached_node = 1},
+})
+
+core.register_node("craftler_structures:crate", {
+	description = "Supply Crate",
+	tiles = {"craftler_crate.png"},
+	groups = {choppy = 2, flammable = 2, oddly_breakable_by_hand = 2},
+})
+
 core.register_node("craftler_structures:rune_pillar", {
 	description = "Rune-Lit Pillar",
 	tiles = {"craftler_rune_pillar.png"},
@@ -120,6 +146,7 @@ core.register_node("craftler_structures:rune_pillar", {
 -- rarer still.
 local SURFACE_CHANCE = 6
 local VAULT_CHANCE = 10
+local CITY_CHANCE = 28
 
 core.register_on_generated(function(minp, maxp, blockseed)
 	local vm, emin, emax = core.get_mapgen_object("voxelmanip")
@@ -128,11 +155,27 @@ core.register_on_generated(function(minp, maxp, blockseed)
 	local ctx = Structures.wrap(vm, emin, emax, data)
 	local rng = Structures.make_rng(PseudoRandom(blockseed))
 
-	-- Above-ground structures: only where the surface sits in [2, 35].
 	local cx = math.floor((minp.x + maxp.x) / 2)
 	local cz = math.floor((minp.z + maxp.z) / 2)
 	local sy = Structures.surface_y(ctx, cx, cz)
 
+	-- Rare handcrafted city (Scrapheap Citadel) on flat-ish surface chunks.
+	if sy and sy >= 2 and sy <= 30 and rng(1, CITY_CHANCE) == 1 then
+		-- Keep the 39x39 footprint plus clearance inside the chunk.
+		if (maxp.x - minp.x) >= 44 and (maxp.z - minp.z) >= 44 then
+			local px = math.min(math.max(cx, minp.x + 22), maxp.x - 22)
+			local pz = math.min(math.max(cz, minp.z + 22), maxp.z - 22)
+			Cities.scrapheap_citadel(ctx, {x = px, y = sy, z = pz})
+			vm:set_data(data)
+			vm:calc_lighting()
+			vm:write_to_map()
+			core.log("action", ("craftler_structures: Scrapheap Citadel at %s")
+				:format(core.pos_to_string({x = px, y = sy, z = pz})))
+			return
+		end
+	end
+
+	-- Above-ground structures: only where the surface sits in [2, 35].
 	if sy and sy >= 2 and sy <= 35 and rng(1, SURFACE_CHANCE) == 1 then
 		-- Keep footprints inside the chunk.
 		local px = math.min(math.max(cx, minp.x + 6), maxp.x - 6)
@@ -220,6 +263,44 @@ core.register_chatcommand("spawn_structure", {
 		vm:set_data(ctx.data)
 		vm:write_to_map(true)
 		return true, ("Spawned %s near you."):format(label)
+	end,
+})
+
+core.register_chatcommand("spawn_area", {
+	description = "Spawn a handcrafted city area ~22 blocks in front of you.",
+	params = "[citadel]",
+	func = function(name, param)
+		local player = core.get_player_by_name(name)
+		if not player then return false, "No player." end
+		param = (param or ""):lower()
+		if param ~= "" and param ~= "citadel" then
+			return false, "Usage: /spawn_area [citadel]"
+		end
+
+		-- Probe a point ~22 blocks in front of the player.
+		local p = player:get_pos()
+		local dir = player:get_look_horizontal() or 0
+		local tx = math.floor(p.x + math.sin(-dir) * 22 + 0.5)
+		local tz = math.floor(p.z + math.cos(-dir) * 22 + 0.5)
+
+		-- Room for the 39x39 footprint plus clearance around it.
+		local vm = VoxelManip()
+		local p1 = {x = tx - 48, y = math.floor(p.y) - 80, z = tz - 48}
+		local p2 = {x = tx + 48, y = math.floor(p.y) + 80, z = tz + 48}
+		local vminp, vmaxp = vm:read_from_map(p1, p2)
+		if not vminp then return false, "No map around you to build on." end
+		local ctx = Structures.wrap(vm, vminp, vmaxp, vm:get_data())
+
+		local sy = Structures.surface_y(ctx, tx, tz) or math.floor(p.y)
+		Cities.scrapheap_citadel(ctx, {x = tx, y = sy, z = tz})
+		vm:set_data(ctx.data)
+		vm:write_to_map(true)
+
+		core.log("action", ("/spawn_area: %s built Scrapheap Citadel at %s")
+			:format(name, core.pos_to_string({x = tx, y = sy, z = tz})))
+		return true, ("Scrapheap Citadel raised at (%d, %d) — mind the \13\10%s!")
+			:format(tx, sy, "Vex Ironjaw, Dr. Sera Voss, Two-Bit Kael and "
+				.. "Commander Marek have taken up posts inside.")
 	end,
 })
 
