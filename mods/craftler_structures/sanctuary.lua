@@ -5,6 +5,16 @@
 
 local storage = core.get_mod_storage()
 
+-- NPC persona generator (optional; only when craftler_npc is present).
+local NPCGen = nil
+do
+	local npc_path = core.get_modpath("craftler_npc")
+	if npc_path then
+		local ok, gen = pcall(dofile, npc_path .. "/generator.lua")
+		if ok and type(gen) == "table" then NPCGen = gen end
+	end
+end
+
 -- Content ids (air must be 0). ----------------------------------------------------
 
 local content_ids = {air = 0}
@@ -240,6 +250,11 @@ local function build_estate()
 		fill(ctx, -10, sy, -12, -8, sy, -11, planter)
 	end
 
+	-- Milestone 31 furniture: the Architect Table by the courtyard and the
+	-- Frontier Barrier Gate standing at the south archway.
+	set(ctx, -3, sy + 1, -17, "craftler_structures:architect_table")
+	set(ctx, 4, sy + 1, -20, "craftler_structures:frontier_gate")
+
 	local vm = ctx.vm
 	pcall(function()
 		vm:write_to_map(ctx.data)
@@ -248,9 +263,299 @@ local function build_estate()
 	return true, sy
 end
 
+-- Named LLM Mansion NPCs ------------------------------------------------------------
+
+-- Spawn a craftler_npc:villager whose persona keeps the given name/role.
+local function spawn_mansion_npc(pos, name, role)
+	if not NPCGen then return end
+	core.after(1.5, function()
+		if not core.registered_entities["craftler_npc:villager"] then return end
+		local persona = NPCGen.generate_persona(math.random(1, 2147483646))
+		persona.name = name
+		persona.role = role
+		pcall(function()
+			core.add_entity(pos, "craftler_npc:villager",
+				core.serialize({persona = persona, history = {}}))
+		end)
+	end)
+end
+
+-- Mansion Wing Builder (Sims-style snap wings) ---------------------------------------
+
+local WING_COST = 6 -- craftler_core:scrap (free in ghost mode)
+
+local WINGS = {
+	{key = "trophy", label = "Trophy & Relic Hall"},
+	{key = "greenhouse", label = "Greenhouse Conservatory"},
+	{key = "barn", label = "Monster Rancher Barn"},
+	{key = "quarters", label = "Co-op Guest Quarters"},
+	{key = "observatory", label = "Observatory Spire"},
+}
+
+local WING_BY_KEY = {}
+for i, w in ipairs(WINGS) do
+	WING_BY_KEY[w.key] = i
+end
+WING_BY_KEY["1"] = 1
+WING_BY_KEY["2"] = 2
+WING_BY_KEY["3"] = 3
+WING_BY_KEY["4"] = 4
+WING_BY_KEY["5"] = 5
+
+-- Per-wing snap-build functions. Each takes the estate ground level `sy` and
+-- builds a furnished 8x8 (or tower) wing at a fixed anchor adjacent to the
+-- Sanctuary Estate, overwriting whatever stands there via VoxelManip.
+local function wing_trophy_hall(ctx, sy)
+	local LOOT = core.registered_nodes["craftler_rpg:loot_crate"]
+		and "craftler_rpg:loot_crate" or "craftler_structures:crate"
+	-- 8x8 hall footprint: x -19..-12, z 13..20 (north courtyard).
+	fill(ctx, -19, sy, 13, -12, sy, 20, "craftler_structures:stone_brick")
+	fill(ctx, -18, sy + 1, 14, -13, sy + 1, 19, "craftler_structures:carpet")
+	for x = -19, -12 do
+		for z = 13, 20 do
+			if x == -19 or x == -12 or z == 13 or z == 20 then
+				fill(ctx, x, sy + 1, z, x, sy + 4, z,
+					"craftler_structures:stone_brick")
+			end
+		end
+	end
+	-- Grand doorway on the south face.
+	fill(ctx, -16, sy + 1, 13, -15, sy + 2, 13, "air")
+	-- Roof slab + lantern crown.
+	fill(ctx, -19, sy + 5, 13, -12, sy + 5, 20, "craftler_structures:carpet")
+	set(ctx, -18, sy + 6, 14, "craftler_structures:lantern")
+	set(ctx, -13, sy + 6, 19, "craftler_structures:lantern")
+	-- Display pedestals with relic lighting.
+	for _, p in ipairs({{-17, 16}, {-17, 18}, {-14, 16}, {-14, 18}}) do
+		set(ctx, p[1], sy + 2, p[2], "craftler_structures:rune_pillar")
+	end
+	-- Trophy loot cache on the far wall.
+	set(ctx, -13, sy + 2, 14, LOOT)
+	set(ctx, -18, sy + 6, 17, "craftler_structures:lantern")
+end
+
+local function wing_greenhouse(ctx, sy)
+	local soil = core.registered_nodes["craftler_homestead:garden_soil"]
+		and "craftler_homestead:garden_soil" or "craftler_core:dirt"
+	-- 8x8 footprint: x 6..13, z 5..12 (garden courtyard).
+	fill(ctx, 6, sy, 5, 13, sy, 12, "craftler_core:wood")
+	for x = 6, 13 do
+		for z = 5, 12 do
+			if x == 6 or x == 13 or z == 5 or z == 12 then
+				fill(ctx, x, sy + 1, z, x, sy + 4, z,
+					"craftler_structures:vault_glass")
+			end
+		end
+	end
+	fill(ctx, 6, sy + 5, 5, 13, sy + 5, 12, "craftler_structures:vault_glass")
+	-- Entrance gap in the west wall.
+	fill(ctx, 6, sy + 1, 8, 6, sy + 2, 9, "air")
+	-- Cultivated soil beds with glowing herb rows inside.
+	fill(ctx, 8, sy + 1, 7, 10, sy + 1, 7, soil)
+	fill(ctx, 11, sy + 1, 8, 12, sy + 1, 10, soil)
+	if core.registered_nodes["craftler_homestead:herb_1"] then
+		set(ctx, 8, sy + 2, 7, "craftler_homestead:herb_1")
+		set(ctx, 9, sy + 2, 7, "craftler_homestead:herb_2")
+		set(ctx, 10, sy + 2, 7, "craftler_homestead:herb_3")
+		set(ctx, 11, sy + 2, 8, "craftler_homestead:herb_2")
+		set(ctx, 12, sy + 2, 9, "craftler_homestead:herb_1")
+	end
+	-- Grow lanterns in the corners.
+	set(ctx, 7, sy + 3, 6, "craftler_structures:lantern")
+	set(ctx, 12, sy + 3, 11, "craftler_structures:lantern")
+end
+
+local function wing_barn(ctx, sy)
+	-- 8x8 footprint: x 9..16, z -17..-10 (the paddock corner; replaces the
+	-- old open shelter with a proper rancher barn).
+	fill(ctx, 9, sy, -17, 16, sy, -10, "craftler_structures:stone_brick")
+	for x = 9, 16 do
+		for z = -17, -10 do
+			if x == 9 or x == 16 or z == -17 or z == -10 then
+				fill(ctx, x, sy + 1, z, x, sy + 3, z, "craftler_core:wood")
+			end
+		end
+	end
+	-- Wide ranch doorway on the north face.
+	fill(ctx, 11, sy + 1, -10, 14, sy + 3, -10, "air")
+	fill(ctx, 8, sy + 4, -18, 17, sy + 4, -9, "craftler_structures:carpet")
+	-- Monster ranch shrine at the heart of the barn (falls back to a rune
+	-- pillar when craftler_ranch is absent).
+	local shrine = core.registered_nodes["craftler_ranch:shrine"]
+		and "craftler_ranch:shrine" or "craftler_structures:rune_pillar"
+	set(ctx, 12, sy + 1, -14, shrine)
+	set(ctx, 13, sy + 1, -14, shrine)
+	-- Feed crates along the walls.
+	set(ctx, 10, sy + 1, -16, "craftler_structures:crate")
+	set(ctx, 15, sy + 1, -16, "craftler_structures:crate")
+	set(ctx, 15, sy + 2, -16, "craftler_structures:crate")
+	set(ctx, 10, sy + 1, -11, "craftler_structures:crate")
+	set(ctx, 12, sy + 4, -13, "craftler_structures:lantern")
+end
+
+local function wing_guest_quarters(ctx, sy)
+	-- 8x8 footprint: x 12..19, z -4..3 (east courtyard strip).
+	fill(ctx, 12, sy, -4, 19, sy, 3, "craftler_core:wood")
+	for x = 12, 19 do
+		for z = -4, 3 do
+			if x == 12 or x == 19 or z == -4 or z == 3 then
+				fill(ctx, x, sy + 1, z, x, sy + 3, z,
+					"craftler_structures:stone_brick")
+			end
+		end
+	end
+	-- Front doorway on the west face.
+	fill(ctx, 12, sy + 1, -1, 12, sy + 2, 0, "air")
+	-- Interior partition making two cozy bedrooms.
+	fill(ctx, 13, sy + 1, -1, 18, sy + 3, -1, "craftler_core:wood")
+	fill(ctx, 15, sy + 1, -1, 16, sy + 2, -1, "air")
+	-- Carpeted sleeping rooms.
+	fill(ctx, 14, sy + 1, 0, 17, sy + 1, 2, "craftler_structures:carpet")
+	fill(ctx, 14, sy + 1, -3, 16, sy + 1, -2, "craftler_structures:carpet")
+	-- Bookshelves and lanterns.
+	set(ctx, 18, sy + 1, 0, "craftler_structures:bookshelf")
+	set(ctx, 18, sy + 1, 1, "craftler_structures:bookshelf")
+	set(ctx, 13, sy + 1, -3, "craftler_structures:bookshelf")
+	fill(ctx, 12, sy + 4, -4, 19, sy + 4, 3, "craftler_core:wood")
+	set(ctx, 13, sy + 5, -3, "craftler_structures:lantern")
+	set(ctx, 18, sy + 5, 2, "craftler_structures:lantern")
+end
+
+local function wing_observatory(ctx, sy)
+	-- 7-wide, 12-tall spire just outside the east estate wall.
+	-- Foundation pad so the tower sits level even on a slope.
+	fill(ctx, 23, sy - 2, -4, 29, sy - 1, 4, "craftler_core:dirt")
+	fill(ctx, 23, sy, -4, 29, sy, 4, "craftler_structures:stone_brick")
+	-- Tower shell: perimeter of a 5x5 footprint, 12 courses tall.
+	for y = sy + 1, sy + 11 do
+		for x = 24, 28 do
+			for z = -3, 3 do
+				if x == 24 or x == 28 or z == -3 or z == 3 then
+					set(ctx, x, y, z, "craftler_structures:stone_brick")
+				end
+			end
+		end
+	end
+	-- Stair block up to a mid-level landing, doorway at the base.
+	fill(ctx, 26, sy + 1, 3, 26, sy + 2, 3, "air")
+	set(ctx, 25, sy + 1, 2, "craftler_core:wood")
+	set(ctx, 25, sy + 2, 1, "craftler_core:wood")
+	-- Rune pillar orrery rising through the tower core.
+	fill(ctx, 26, sy + 1, -1, 26, sy + 9, -1, "craftler_structures:rune_pillar")
+	set(ctx, 26, sy + 10, -1, "craftler_structures:glow_core")
+	-- Vault-glass dome crown.
+	fill(ctx, 24, sy + 12, -3, 28, sy + 12, 3,
+		"craftler_structures:vault_glass")
+	set(ctx, 26, sy + 13, -1, "craftler_structures:lantern")
+	-- Observation slit windows.
+	for y = sy + 4, sy + 9, 2 do
+		set(ctx, 28, y, 0, "craftler_structures:vault_glass")
+	end
+end
+
+local WING_BUILDERS = {
+	trophy = wing_trophy_hall,
+	greenhouse = wing_greenhouse,
+	barn = wing_barn,
+	quarters = wing_guest_quarters,
+	observatory = wing_observatory,
+}
+
+-- Forward declaration: build_mansion_wing (below) needs it before its
+-- definition further down the file.
+local build_and_record
+
+-- Charge the player for a wing: 6 scrap, or FREE while in ghost mode.
+local function charge_wing(name)
+	if craftler_core.is_ghost and craftler_core.is_ghost(name) then
+		return true, " (ghost builder discount: free!)"
+	end
+	local player = core.get_player_by_name(name)
+	if not player then return false end
+	local inv = player:get_inventory()
+	if not inv then return false end
+	local scrap = 0
+	for _, listname in ipairs({"main", "craft"}) do
+		for i = 1, inv:get_size(listname) do
+			local stack = inv:get_stack(listname, i)
+			if stack:get_name() == "craftler_core:scrap" then
+				scrap = scrap + stack:get_count()
+			end
+		end
+	end
+	if scrap < WING_COST then return false end
+	for _, listname in ipairs({"main", "craft"}) do
+		local left = WING_COST
+		for i = 1, inv:get_size(listname) do
+			if left <= 0 then break end
+			local stack = inv:get_stack(listname, i)
+			if stack:get_name() == "craftler_core:scrap" then
+				local take = math.min(left, stack:get_count())
+				stack:take_item(take)
+				inv:set_stack(listname, i, stack)
+				left = left - take
+			end
+		end
+	end
+	return true
+end
+
+--- Build a furnished mansion wing next to the Sanctuary Estate.
+function craftler_core.build_mansion_wing(name, key)
+	local builder = WING_BUILDERS[key]
+	if not builder then return false, "Unknown wing." end
+	if not build_and_record() then
+		return false, "The Sanctuary Estate could not be raised here."
+	end
+	local spos = craftler_core.get_sanctuary_pos and craftler_core.get_sanctuary_pos()
+	if not spos then return false, "Sanctuary position unknown." end
+	local ok = charge_wing(name)
+	if not ok then
+		return false, ("A wing costs %d craftler_core:scrap — bring more scrap!")
+			:format(WING_COST)
+	end
+	-- Snap-build into the estate's flattened grounds with one VoxelManip.
+	local ctx = read_area({x = -32, y = spos.y - 64, z = -32},
+		{x = 32, y = spos.y + 96, z = 32})
+	if not ctx then return false, "VoxelManip failed to load the estate." end
+	local sy = spos.y - 1
+	builder(ctx, sy)
+	local vm = ctx.vm
+	pcall(function()
+		vm:write_to_map(ctx.data)
+		if vm.update_map then vm:update_map() end
+	end)
+	return true, ""
+end
+
+local function mansion_formspec(name)
+	local free = ""
+	if craftler_core.is_ghost and craftler_core.is_ghost(name) then
+		free = " (ghost mode — wings are FREE!)"
+	end
+	local fs = "formspec_version[4]size[7,5.2]"
+		.. "label[0.3,0.2,Sanctuary Mansion Wing Builder]"
+		.. ("label[0.3,0.6,%s]"):format(core.formspec_escape(free))
+	local labels = {
+		trophy = "Trophy & Relic Hall",
+		greenhouse = "Greenhouse Conservatory",
+		barn = "Monster Rancher Barn",
+		quarters = "Co-op Guest Quarters",
+		observatory = "Observatory Spire",
+	}
+	local y = 1.1
+	for _, w in ipairs(WINGS) do
+		fs = fs .. ("button[0.5,%s;6,0.7;wing_%s;%s]"):format(
+			y, w.key, core.formspec_escape(labels[w.key]))
+		y = y + 0.8
+	end
+	return fs .. ("label[0.3,%s,Each wing: %d scrap%s]"):format(y + 0.1,
+		WING_COST, free)
+end
+
 -- Public build entry -----------------------------------------------------------------
 
-local function build_and_record()
+function build_and_record()
 	if craftler_core.get_sanctuary_pos and craftler_core.get_sanctuary_pos() then
 		return true -- already standing
 	end
@@ -268,6 +573,17 @@ local function build_and_record()
 			{name = "craftler_npc:villager", pos = {x = -2, y = sy + 1, z = -16}},
 			{name = "craftler_npc:villager", pos = {x = 3, y = sy + 1, z = -13}},
 		}
+		-- Named LLM Mansion NPCs: staff and estate personnel.
+		local mansion_npcs = {
+			{pos = {x = -8, y = sy + 1, z = -8}, name = "Alaric", role = "Butler"},
+			{pos = {x = 13, y = sy + 1, z = -14}, name = "Barnaby",
+				role = "Estate Rancher"},
+			{pos = {x = -4, y = sy + 1, z = -17}, name = "Lyra",
+				role = "Master Architect"},
+		}
+		for _, m in ipairs(mansion_npcs) do
+			spawn_mansion_npc(m.pos, m.name, m.role)
+		end
 		for _, s in ipairs(spots) do
 			if core.registered_entities[s.name] and core.add_entity then
 				pcall(function() core.add_entity(s.pos, s.name) end)
@@ -326,5 +642,144 @@ core.register_chatcommand("spawn_sanctuary", {
 			return true, "Welcome to the Sanctuary Estate."
 		end
 		return false, "Sanctuary position unknown."
+	end,
+})
+
+-- /sanctuary: safe return home to the courtyard (used by the Frontier Gate).
+core.register_chatcommand("sanctuary", {
+	description = "Warp safely back to the Sanctuary Estate courtyard.",
+	func = function(name)
+		local player = core.get_player_by_name(name)
+		if not player then return false, "Player not found." end
+		local spos = craftler_core.get_sanctuary_pos
+			and craftler_core.get_sanctuary_pos()
+		if not spos and build_and_record() then
+			spos = craftler_core.get_sanctuary_pos()
+		end
+		if not spos then return false, "Sanctuary position unknown." end
+		player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 24})
+		return true, "Welcome back to the Sanctuary courtyard."
+	end,
+})
+
+-- Mansion Wing Builder nodes and commands --------------------------------------------
+
+core.register_node("craftler_structures:architect_table", {
+	description = "Sanctuary Architect Table",
+	tiles = {"craftler_architect_table.png"},
+	paramtype2 = "facedir",
+	paramtype = "wallmounted",
+	light_source = 4,
+	sunlight_propagates = true,
+	drop = "craftler_structures:architect_table",
+	groups = {choppy = 2, oddly_breakable_by_hand = 1},
+	on_rightclick = function(pos, node, clicker)
+		if not clicker or not clicker:is_player() then return end
+		local name = clicker:get_player_name()
+		core.show_formspec(name, "craftler_structures:mansion_ui",
+			mansion_formspec(name))
+	end,
+})
+
+core.register_on_player_receive_fields(function(player, formname, fields)
+	if formname ~= "craftler_structures:mansion_ui" then return end
+	local name = player:get_player_name()
+	for _, w in ipairs(WINGS) do
+		if fields["wing_" .. w.key] then
+			local ok, why = craftler_core.build_mansion_wing(name, w.key)
+			if ok then
+				core.chat_send_player(name,
+					("The %s rises beside the estate!"):format(w.label))
+			else
+				core.chat_send_player(name, why or "The wing failed to rise.")
+			end
+		end
+	end
+	return true
+end)
+
+core.register_chatcommand("mansion_build", {
+	description = "Snap-build a furnished Sanctuary Mansion wing next door.",
+	params = "<wing|help>",
+	func = function(name, param)
+		local key = (param or ""):lower()
+		if key == "" then
+			return false, "Usage: /mansion_build <"
+				.. table.concat({"trophy", "greenhouse", "barn",
+					"quarters", "observatory"}, "|")
+			.. "> (or a number 1-5)"
+		end
+		if key == "help" then
+			return false, "Wings: " .. table.concat((function()
+				local keys = {}
+				for _, w in ipairs(WINGS) do
+					keys[#keys + 1] = w.key .. " — " .. w.label
+			end
+			return keys
+		end)(), "; ")
+	end
+	-- Accept plain numbers too ("1".."5").
+	local by_num = WING_BY_KEY[key]
+	if by_num then key = WINGS[by_num].key end
+	if not WING_BUILDERS[key] then return false, "Unknown wing: " .. key end
+	local ok, why = craftler_core.build_mansion_wing(name, key)
+	if ok then return true, "A new mansion wing is raised beside the estate!"
+	end
+	return false, why or "The wing failed to rise."
+	end,
+})
+
+-- Frontier Barrier Gate ---------------------------------------------------------------
+
+-- Scan a narrow column window for a clean walkable surface: topmost solid
+-- block with two air nodes above it (body + head room).
+local function find_frontier_surface(minp, maxp)
+	local ctx = read_area(minp, maxp)
+	if not ctx then return nil end
+	local c_air = cid("air")
+	local cx = math.floor((minp.x + maxp.x) / 2)
+	local cz = math.floor((minp.z + maxp.z) / 2)
+	for y = ctx.maxp.y, ctx.minp.y, -1 do
+		if ctx.data[ctx.area:index(cx, y, cz)] ~= c_air then
+			local above = (y + 1 <= ctx.maxp.y)
+				and ctx.data[ctx.area:index(cx, y + 1, cz)] or c_air
+			local above2 = (y + 2 <= ctx.maxp.y)
+				and ctx.data[ctx.area:index(cx, y + 2, cz)] or c_air
+			if above == c_air and above2 == c_air then return y end
+		end
+	end
+	return nil
+end
+
+core.register_node("craftler_structures:frontier_gate", {
+	description = "Frontier Barrier Gate",
+	tiles = {"craftler_frontier_gate.png"},
+	light_source = 12,
+	sunlight_propagates = true,
+	drop = "craftler_structures:frontier_gate",
+	groups = {cracky = 2, stone = 1},
+	on_rightclick = function(pos, node, clicker)
+		if not clicker or not clicker:is_player() then return end
+		local ppos = vector.round(clicker:get_pos())
+		local dir = clicker:get_look_horizontal() or 0
+		-- Warp 120 blocks out along the player's facing, into the wild.
+		local target = {x = math.floor(ppos.x + 0.5), y = ppos.y,
+			z = math.floor(ppos.z + 0.5)}
+		target.x = math.floor(ppos.x + math.sin(dir) * 120 + 0.5)
+		target.z = math.floor(ppos.z + math.cos(dir) * 120 + 0.5)
+		-- Find a clean surface at the frontier landing site.
+		local surf = find_frontier_surface(
+			{x = target.x - 1, y = -31000, z = target.z - 1},
+			{x = target.x + 1, y = 31000, z = target.z + 1})
+		local dest
+		if surf then
+			dest = {x = target.x + 0.5, y = surf + 1, z = target.z + 0.5}
+		else
+			dest = {x = target.x + 0.5, y = ppos.y, z = target.z + 0.5}
+		end
+		clicker:move_to(dest)
+		core.chat_send_player(clicker:get_player_name(),
+			"The barrier hums — you step through to the dangerous "
+			.. "Wilderness Frontier! /sanctuary brings you home.")
 	end,
 })

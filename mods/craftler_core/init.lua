@@ -480,9 +480,41 @@ core.register_chatcommand("nv", {
 	func = toggle_night_vision,
 })
 
--- Co-op friendly deaths: keep tools/weapons in the player's inventory and
--- only drop loose scrap at the death position (cancel default drops).
+-- Adventurer Gravestone: wilderness deaths bury the player's gear in a
+-- node-marked grave they can right-click to recover (logic in coop.lua).
+core.register_node("craftler_core:gravestone", {
+	description = "Adventurer Gravestone",
+	tiles = {"craftler_gravestone.png"},
+	sunlight_propagates = true,
+	light_source = 3,
+	paramtype2 = "wallmounted",
+	paramtype = "wallmounted",
+	visual = "mesh",
+	mesh = "1node_simple.b3d",
+	nodes_selection_box = {-0.45, -0.5, -0.15, 0.45, 0.5, 0.1},
+	drop = "craftler_core:cobble",
+	groups = {cracky = 2, stone = 1, dig_immediate = 3,
+		not_in_creative_inventory = 1},
+	on_rightclick = function(pos, node, clicker)
+		if craftler_core.gravestone_restore then
+			local ok, msg = craftler_core.gravestone_restore(pos, clicker)
+			if clicker and clicker.is_player then
+				core.chat_send_player(clicker:get_player_name(),
+					msg or "Nothing to recover here.")
+			end
+			return ok and true
+		end
+	end,
+})
+
+-- Co-op friendly deaths: wilderness deaths raise a gravestone (coop.lua);
+-- ghost/Sanctuary deaths keep the cozy scrap-drop flow. Default drops are
+-- always cancelled so gear never litters the ground.
 core.register_on_dieplayer(function(player)
+	if craftler_core.on_dieplayer_gravestone
+			and craftler_core.on_dieplayer_gravestone(player) then
+		return true
+	end
 	local pos = player:get_pos()
 	if not pos then return true end
 
@@ -662,5 +694,5 @@ core.register_chatcommand("spawn_scribe", {
 -- Books (Explorer's Field Guide / World Chronicle Tome) ----------------------
 dofile(modpath .. "/books.lua")
 
--- Co-op & Ghost Mode (/ghost) ------------------------------------------------
+-- Co-op, Ghost Mode (/ghost), & Adventurer Gravestones ----------------------
 dofile(modpath .. "/coop.lua")

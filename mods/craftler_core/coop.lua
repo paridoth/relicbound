@@ -103,3 +103,134 @@ function craftler_core.is_in_sanctuary(pos)
 	if not spos then return false end
 	return vector.distance(pos, spos) <= 28
 end
+
+-- Adventurer Gravestones ----------------------------------------------------------------
+
+-- Items that always stay in the player's pack even through death.
+local KEEP_ON_DEATH = {
+	["craftler_structures:wayfinder"] = true,
+}
+
+local function keep_stack(stack)
+	if not stack or not stack.get_name or stack:get_name() == "" then
+		return false
+	end
+	local n = stack:get_name()
+	if KEEP_ON_DEATH[n] then return true end
+	-- Keep every book (field guides / chronicles).
+	if core.registered_items[n] and core.registered_items[n].is_book then
+		return true
+	end
+	if n:find("book", 1, true) and core.registered_items[n]
+			and core.registered_items[n].type == "craft" then
+
+		return true
+	end
+	return false
+end
+
+-- Find a solid, air-crowned spot for the gravestone at/under `pos`.
+local function grave_spot(pos)
+	local p = vector.round(pos)
+	for i = 0, 12 do
+		local probe = {x = p.x, y = p.y - i, z = p.z}
+		local node = core.get_node_or_nil(probe)
+		if node and node.name ~= "ignore"
+				and node.name ~= "air" and node.name ~= "flowing_water" then
+			return probe
+		end
+	end
+	return p
+end
+
+--- Death handler backing init.lua's on_dieplayer. Buries the player's gear
+-- (everything except books/wayfinders) in a gravestone at the death spot.
+-- Returns true when the death was handled via gravestone.
+function craftler_core.on_dieplayer_gravestone(player)
+	if not player or not player.is_player then return false end
+	local name = player:get_player_name()
+	if craftler_core.is_ghost(name) then return false end
+	local pos = player:get_pos()
+	if not pos or craftler_core.is_in_sanctuary(pos) then return false end
+
+	-- Bury the gear: serialize every non-book/non-wayfinder stack.
+	local inv = player:get_inventory()
+	if not inv then return false end
+	local stored = {}
+	for _, listname in ipairs({"main", "craft"}) do
+		for i = 1, inv:get_size(listname) do
+			local stack = inv:get_stack(listname, i)
+			if not keep_stack(stack) and stack:get_name() ~= "" then
+				stored[#stored + 1] = stack:to_string()
+				stack:take_item(stack:get_count())
+				inv:set_stack(listname, i, stack)
+			end
+		end
+	end
+
+	-- Place the gravestone at the death spot and bind it to the player.
+	local gpos = grave_spot(pos)
+	core.set_node(gpos, {name = "craftler_core:gravestone"})
+	local node = core.get_node(gpos)
+	if node and node.name == "craftler_core:gravestone"
+			and core.get_meta then
+		local meta = core.get_meta(gpos)
+		meta:set_string("owner", name)
+		meta:set_string("items", core.serialize(stored))
+	end
+
+	-- Flag the respawn teleport so on_respawnplayer warps them home safely.
+	core_storage:set_string("grave_pending_" .. name, "1")
+	local coords = core.pos_to_string and core.pos_to_string(gpos) or string.format(
+		"(%d, %d, %d)", gpos.x, gpos.y, gpos.z)
+	core.chat_send_player(name,
+		("You died! Your gear rests at your Adventurer Gravestone: %s. ")
+			:format(coords)
+		.. "Right-click it to recover everything.")
+	return true
+end
+
+-- Safe respawn home: players who left a gravestone wake up in the Sanctuary.
+core.register_on_respawnplayer(function(player)
+	if not player or not player.is_player then return end
+	local name = player:get_player_name()
+	if core_storage:get_string("grave_pending_" .. name) == "" then return end
+	core_storage:set_string("grave_pending_" .. name, "")
+	local spos = craftler_core.get_sanctuary_pos()
+	if not spos then return end
+	player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 24})
+end)
+
+--- Right-click handler for the gravestone node: give everything back.
+function craftler_core.gravestone_restore(pos, clicker)
+	if not clicker or not clicker.is_player then return false end
+	local node = core.get_node(pos)
+	if not node or node.name ~= "craftler_core:gravestone" then return false end
+	local meta = core.get_meta and core.get_meta(pos) or node.meta
+	if not meta then return false end
+	local owner = meta:get_string("owner")
+	if owner ~= "" and owner ~= clicker:get_player_name() then
+		return false, "This gravestone belongs to " .. owner "."
+	end
+	local stored = core.deserialize(meta:get_string("items")) or {}
+	local inv = clicker:get_inventory()
+	if inv then
+		for _, itemstring in ipairs(stored) do
+			-- ItemStack(itemstring) is available on modern Luanti; fall back
+			-- to a manual name/count parse for safety.
+			local ok, stack = pcall(core.ItemStack, itemstring)
+			if not ok or not stack or stack:is_empty() then
+				local nm, cnt = itemstring:match("^(.-)%s+(%d+)$")
+				stack = core.ItemStack(nm or itemstring)
+				if stack and cnt then stack:set_count(tonumber(cnt) or 1) end
+			end
+			if stack and not stack:is_empty() then
+				inv:add_item("main", stack)
+			end
+		end
+	end
+	-- The gravestone serves its last purpose and crumbles.
+	core.set_node(pos, {name = "air"})
+	meta:set_string("items", "")
+	return true, "Your gear is returned. The gravestone crumbles to dust."
+end
