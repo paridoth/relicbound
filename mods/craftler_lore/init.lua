@@ -49,6 +49,16 @@ local NAME_B = { "Ironhand", "Emberwake", "Deepdelver", "Ashwalker", "Stoneoath"
 	"Sprocket", "Voidwhisper", "Gearturn", "Rustveil", "Lightbringer",
 	"Scrapwright", "Hollowborn", "Vaultkeeper", "Dunedigger" }
 
+-- Faction narrative archetypes and their matching starting dispositions.
+local FACTION_ARCHETYPES = { "hero_seeker", "world_burner", "redeemable",
+	"mercenary" }
+local ARCHETYPE_START_DISPOSITION = {
+	hero_seeker = 15,
+	redeemable = -5,
+	mercenary = 0,
+	world_burner = -35,
+}
+
 local CATAclySM_ADJ = { "Severing", "Silencing", "Unmaking", "Sundering", "Darkening" }
 local CATAclySM_NOUN = { "Fall", "Collapse", "Event", "Hush", "Fracture" }
 
@@ -94,6 +104,8 @@ local function generate_world()
 			leader = gen_person_name_unique(rng, used_names),
 			color = FACTION_COLORS[i],
 			home_type = HOME_TYPES[rng:next(1, #HOME_TYPES)],
+			archetype = FACTION_ARCHETYPES[i],
+			starting_disposition = ARCHETYPE_START_DISPOSITION[FACTION_ARCHETYPES[i]],
 		}
 	end
 
@@ -151,7 +163,33 @@ local function generate_world()
 				.. "ever existed.") },
 	}
 
+	-- Layered epochs: the chronicle is told in three deep-time layers.
+	-- (The Collapse era spans the unrest up to and just past the cataclysm.)
+	local epochs = {
+		{ name = "Mythic Age", start_year = 1, end_year = 70,
+			description = "The founding legends: first shelters, first oaths, "
+			.. "and half-remembered heroes of the old engineers." },
+		{ name = "The Collapse", start_year = 71, end_year = cataclysm_year + 2,
+			description = "The long unraveling — famine, war over the sealed "
+			.. "doors, and at last the fall of the old defenses." },
+		{ name = "Wasteland Age", start_year = cataclysm_year + 3, end_year = 200,
+			description = "The present day: truces kept by force, relics lost, "
+			.. "and every settlement built inside a lie of safety." },
+	}
+
+	local function epoch_for_year(year)
+		for _, ep in ipairs(epochs) do
+			if year >= ep.start_year and year <= ep.end_year then
+				return ep.name
+			end
+		end
+		return "Wasteland Age"
+	end
+
 	table.sort(events, function(a, b) return a.year < b.year end)
+	for _, ev in ipairs(events) do
+		ev.epoch = epoch_for_year(ev.year)
+	end
 
 	-- Legendary relics -------------------------------------------------------
 	local function relic_home()
@@ -170,13 +208,45 @@ local function generate_world()
 			lore = "A founder's hammer that still rings softly when legitimate oaths are sworn near it." },
 	}
 
+	-- Secrets: three procedural mysteries/rumors, each tying a named secret
+	-- to a site and a breadcrumb hint.
+	local SITES = { "Sunken Observatory", "Skyrim Barrow",
+		"Liminal Backrooms", "Monolith Void" }
+	local SECRET_NAMES = {
+		"The Ninth Vault Key", "The Whispering Frequency",
+		"The Unburned Map", "The Sleeper Choir",
+		"The Glass Genesis Engine",
+	}
+	local HINTS = {
+		"Follow the dead satellite dishes; they all still point one way.",
+		"Where three sealed doors share one hinge, one of them lies.",
+		"Count the stars in the old frescoes — one is always missing.",
+		"The truce maps hide a road only visible by lamplight.",
+		"Ask the eldest villager what they heard the night the sky burned.",
+	}
+
+	local used_sites, secrets = {}, {}
+	for i = 1, 3 do
+		-- Pick a site not already used by an earlier secret.
+		local idx
+		repeat idx = rng:next(1, #SITES) until not used_sites[idx]
+		used_sites[idx] = true
+		secrets[i] = {
+			secret = pick(rng, SECRET_NAMES),
+			site = SITES[idx],
+			hint = pick(rng, HINTS),
+		}
+	end
+
 	return {
 		version = 1,
 		world_name = gen_world_name(rng),
 		cataclysm = cataclysm,
+		epochs = epochs,
 		factions = factions,
 		events = events,
 		relics = relics,
+		secrets = secrets,
 	}
 end
 
@@ -215,9 +285,23 @@ function craftler_lore.get_prompt_summary()
 		faction_names[#faction_names + 1] = ("%s (%s, led by %s)")
 			:format(fac.name, fac.ideology, fac.leader)
 	end
+	for i = 1, #faction_names do
+		local fac = w.factions[i]
+		if fac then
+			faction_names[i] = faction_names[i]
+				.. (", archetype: %s, starting disposition: %+d")
+				:format(fac.archetype or "unknown", fac.starting_disposition or 0)
+		end
+	end
 	local relic_names = {}
 	for _, rel in ipairs(w.relics) do
 		relic_names[#relic_names + 1] = ("%s (lost in a %s)"):format(rel.name, rel.lost_in)
+	end
+	local secret_lines = {}
+	for _, sec in ipairs(w.secrets or {}) do
+		secret_lines[#secret_lines + 1]
+			= ("Rumor of \"%s\" hidden at the %s — hint: %s")
+				:format(sec.secret, sec.site, sec.hint)
 	end
 
 	return table.concat({
@@ -225,6 +309,7 @@ function craftler_lore.get_prompt_summary()
 			:format(w.world_name, w.cataclysm.name, w.cataclysm.year, w.cataclysm.summary),
 		"Four powers endure: " .. table.concat(faction_names, "; ") .. ".",
 		"Three legendary relics remain lost to this day: " .. table.concat(relic_names, ", ") .. ".",
+		#secret_lines > 0 and ("Whispers persist: " .. table.concat(secret_lines, " ")) or "",
 		"All present day-folk live in the long shadow of that collapse.",
 	}, " ")
 end
@@ -252,12 +337,25 @@ sfinv.register_page("craftler_lore:chronicle", {
 			lines[#lines + 1] = ("  Ethos: %s"):format(fac.ethos)
 			lines[#lines + 1] = ("  Leader: %s   Home: %s [%s]")
 				:format(fac.leader, fac.home_type, fac.color)
+			lines[#lines + 1] = ("  Archetype: %s   Starting disposition: %+d")
+				:format(fac.archetype or "unknown", fac.starting_disposition or 0)
 			lines[#lines + 1] = ""
 		end
 		lines[#lines + 1] = "== Timeline =="
 		for _, ev in ipairs(w.events) do
-			lines[#lines + 1] = ("Year %3d — %s"):format(ev.year, ev.title)
+			lines[#lines + 1] = ("Year %3d [%s] — %s")
+				:format(ev.year, ev.epoch or "?", ev.title)
 			lines[#lines + 1] = "   " .. ev.text
+		end
+		if w.secrets and #w.secrets > 0 then
+			lines[#lines + 1] = ""
+			lines[#lines + 1] = "== Whispers & Secrets =="
+			for _, sec in ipairs(w.secrets) do
+				lines[#lines + 1] = ("\xe2\x80\xa2 %s"):format(sec.secret)
+				lines[#lines + 1]
+					= ("  Said to lie at: %s\n  Hint: %s")
+						:format(sec.site, sec.hint)
+			end
 		end
 		lines[#lines + 1] = ""
 		lines[#lines + 1] = "== Lost Relics =="

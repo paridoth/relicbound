@@ -7,6 +7,17 @@ local BEACON_NODE = "craftler_settlements:beacon"
 
 local open_beacon_ui = {}
 
+-- Active raider waves keyed by "x,y,z" of the beacon position.
+-- Each entry: {pos = ..., trigger = <player name>}.
+local active_waves = {}
+
+-- Globalstep debounce timer for wave tracking.
+local wave_timer = 0
+
+local function pos_key(pos)
+	return ("%d,%d,%d"):format(pos.x, pos.y, pos.z)
+end
+
 -- Node -----------------------------------------------------------------------
 
 core.register_node(BEACON_NODE, {
@@ -35,16 +46,52 @@ core.register_node(BEACON_NODE, {
 		local sname = meta:get_string("name")
 		if sname == "" then sname = name .. "'s Outpost" end
 
-		core.show_formspec(name, "craftler_settlements:ui",
-			"size[8,7.5]"
+		local patron = meta:get_string("patron")
+
+		-- Tribute availability (every 120s; free right after adoption).
+		local tribute_ready = true
+		local last = tonumber(meta:get_string("tribute_time")) or 0
+		local wait = 0
+		if patron ~= "" and last > 0 then
+			wait = 120 - (os.time() - last)
+			tribute_ready = wait <= 0
+		end
+
+		local form = "size[8,9]"
 			.. "label[0.5,0.3;Co-op Settlement Beacon]"
 			.. ("label[0.5,1.1;Settlement: %s]"):format(
 				core.formspec_escape(sname))
 			.. ("label[0.5,1.7;Owner: %s]"):format(
 				core.formspec_escape(owner))
-			.. "button[0.5,3.0;4.0,1;guard;Assign Companion to Guard]"
-			.. "button[0.5,4.5;4.0,1;raid;Trigger Raider Wave]"
-		)
+			.. ("label[0.5,2.3;Patron: %s]"):format(
+				core.formspec_escape(patron ~= "" and patron or "none"))
+
+		if patron == name then
+			form = form .. (("button[4.2,2.1;3.6,1;tribute;Collect Patron Tribute (%s)]"):
+				format(tribute_ready and "ready"
+					or (wait .. "s left")))
+		end
+
+		if patron == "" then
+			form = form
+				.. "button[0.5,3.0;4.0,1;adopt;Adopt Village (Become Patron)]"
+		else
+			form = form
+				.. ("label[0.5,3.2;%s has adopted this village.]"):format(
+					core.formspec_escape(patron))
+		end
+
+		form = form
+			.. "button[0.5,4.5;4.0,1;guard;Assign Companion to Guard]"
+			.. "button[0.5,6.0;4.0,1;raid;Trigger Raider Wave]"
+
+		-- Claim button only for the player whose cleared wave is pending.
+		if meta:get_string("wave_cleared") == name then
+			form = form
+				.. "button[4.5,6.0;3.2,1;claim;Claim Defense Reward (+150 XP)]"
+		end
+
+		core.show_formspec(name, "craftler_settlements:ui", form)
 	end,
 })
 
@@ -132,6 +179,65 @@ local function assign_companion(player_name, beacon_pos)
 	end
 end
 
+-- Village adoption: become the settlement's Hero Patron.
+local function adopt_village(player_name, beacon_pos)
+	local meta = core.get_meta(beacon_pos)
+	if meta:get_string("patron") ~= "" then return false end
+	meta:set_string("patron", player_name)
+	-- Tribute is claimable immediately on adoption.
+	meta:set_string("tribute_time", tostring(os.time() - 120))
+
+	local sname = meta:get_string("name")
+	if sname == "" then sname = player_name .. "'s Outpost" end
+	core.chat_send_all(("%s adopts %s as their Hero Patron!")
+		:format(sname, player_name))
+
+	-- +10 faction reputation with every world power, if factions are loaded.
+	if craftler_lore and craftler_factions then
+		local world = craftler_lore.get_world()
+		for _, fac in ipairs(world.factions or {}) do
+			craftler_factions.add_rep(player_name, fac.id, 10)
+		end
+	end
+	return true
+end
+
+-- Patron tribute: every 120s (or immediately after adoption).
+local function collect_tribute(player_name, beacon_pos)
+	local player = core.get_player_by_name(player_name)
+	if not player then return false end
+	local meta = core.get_meta(beacon_pos)
+	if meta:get_string("patron") ~= player_name then return false end
+	local last = tonumber(meta:get_string("tribute_time")) or 0
+	if os.time() - last < 120 then return false end
+	meta:set_string("tribute_time", tostring(os.time()))
+
+	local inv = player:get_inventory()
+	inv:add_item("main", "craftler_core:scrap 4")
+	if core.registered_items["craftler_rpg:stimpak"] then
+		inv:add_item("main", "craftler_rpg:stimpak 1")
+	end
+	inv:add_item("main", "craftler_structures:stone_brick 8")
+	return true
+end
+
+-- Claim the defense reward for a just-cleared wave.
+local function claim_defense_reward(player_name, beacon_pos)
+	local meta = core.get_meta(beacon_pos)
+	if meta:get_string("wave_cleared") ~= player_name then return false end
+	meta:set_string("wave_cleared", "")
+	meta:set_int("defenses_won", meta:get_int("defenses_won") + 1)
+
+	if craftler_rpg and craftler_rpg.add_xp then
+		craftler_rpg.add_xp(player_name, 150)
+	end
+	local sname = meta:get_string("name")
+	if sname == "" then sname = "Outpost" end
+	core.chat_send_all(("%s is hailed as Protector of %s! (+150 XP)")
+		:format(player_name, sname))
+	return true
+end
+
 local function trigger_raider_wave(player_name, beacon_pos)
 	local spawned = 0
 	for _ = 1, 3 do
@@ -146,10 +252,48 @@ local function trigger_raider_wave(player_name, beacon_pos)
 			spawned = spawned + 1
 		end
 	end
+	if spawned > 0 then
+		active_waves[pos_key(beacon_pos)] = {
+			pos = beacon_pos,
+			trigger = player_name,
+		}
+	end
 	core.chat_send_all(("Raider wave incoming! (%s's beacon is under attack)")
 		:format(player_name))
 	return spawned
 end
+
+-- Watch active waves; when every raider around a beacon is gone, mark the
+-- wave cleared for whoever triggered it (they claim the reward).
+core.register_globalstep(function(dtime)
+	wave_timer = wave_timer + dtime
+	if wave_timer < 2 then return end
+	wave_timer = 0
+
+	for key, wave in pairs(active_waves) do
+		local raiders = 0
+		for _, obj in ipairs(core.get_objects_inside_radius(wave.pos, 32)) do
+			local ent = obj:get_luaentity()
+			if ent and ent.name == "craftler_rpg:wasteland_raider" then
+				raiders = raiders + 1
+			end
+		end
+		if raiders == 0 then
+			local meta = core.get_meta(wave.pos)
+			meta:set_string("wave_cleared", wave.trigger or "")
+			local sname = meta:get_string("name")
+			if sname == "" then sname = "Outpost" end
+			core.chat_send_all(("The raider wave at %s has been beaten back!")
+				:format(sname))
+			local p = core.get_player_by_name(wave.trigger or "")
+			if p then
+				p:send_chat_message("Wave cleared! Claim your defense reward "
+					.. "at the settlement beacon.")
+			end
+			active_waves[key] = nil
+		end
+	end
+end)
 
 core.register_on_player_receive_fields(function(player, formname, fields)
 	if formname ~= "craftler_settlements:ui" then return end
@@ -160,6 +304,18 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 		assign_companion(name, pos)
 	elseif fields.raid then
 		trigger_raider_wave(name, pos)
+	elseif fields.adopt then
+		if adopt_village(name, pos) then
+			core.show_formspec(name, "craftler_settlements:ui",
+				"size[8,9]label[0.5,0.3;Co-op Settlement Beacon]"
+				.. "label[0.5,2.5;You are now the village's Hero Patron!]")
+		end
+	elseif fields.tribute then
+		if not collect_tribute(name, pos) then
+			player:send_chat_message("Tribute not ready yet (every 120s).")
+		end
+	elseif fields.claim then
+		claim_defense_reward(name, pos)
 	end
 end)
 
