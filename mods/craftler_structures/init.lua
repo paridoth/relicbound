@@ -186,6 +186,72 @@ core.register_node("craftler_structures:crate", {
 	end,
 })
 
+-- Milestone 33: Sealed Vault Door. Right-click with (or near) a Vault Master
+-- Keycard to consume it, blast the door open, and reveal a loot crate hidden
+-- behind it.
+core.register_node("craftler_structures:sealed_door", {
+	description = "Sealed Vault Door",
+	tiles = {"craftler_sealed_door.png"},
+	sound_breaks = "default_dig_cracky",
+	groups = {cracky = 1, metal = 2, door = 1,
+		oddly_breakable_by_hand = 0},
+	on_rightclick = function(pos, node, clicker)
+		-- Take one keycard: wielded first, then from the inventory.
+		local consumed = false
+		local wielded = clicker:get_wielded_item()
+		if wielded and wielded:get_name() == "craftler_rpg:vault_keycard"
+				and wielded:get_count() >= 1 then
+			wielded:set_count(wielded:get_count() - 1)
+			clicker:set_wielded_item(wielded)
+			consumed = true
+		else
+			local inv = clicker:get_inventory()
+			if inv then
+				local leftover = inv:remove_item("main",
+					{name = "craftler_rpg:vault_keycard", count = 1})
+				consumed = (not leftover) or leftover:is_empty()
+			end
+		end
+		if not consumed then
+			core.chat_send_player(clicker:get_player_name(),
+				"The Sealed Vault Door stays shut — you need a "
+				.. "Vault Master Keycard (Raider Captains and bosses "
+				.. "carry them).")
+			return
+		end
+
+		-- Blast the door open.
+		core.set_node(pos, {name = "air"})
+
+		-- Spawn a loot crate one block behind the door (in the direction
+		-- the clicker faces); fall back to the doorway itself if blocked.
+		local dir = clicker:get_look_horizontal() or 0
+		local ahead = {
+			x = pos.x + math.floor(-math.sin(dir) + 0.5),
+			y = pos.y,
+			z = pos.z + math.floor(-math.cos(dir) + 0.5),
+		}
+		if core.registered_nodes["craftler_rpg:loot_crate"] then
+			local node_ahead = core.get_node_or_nil(ahead)
+			local def_ahead = node_ahead
+				and core.registered_nodes[node_ahead.name]
+			if not (def_ahead and def_ahead.walkable) then
+				core.set_node(ahead, {name = "craftler_rpg:loot_crate"})
+			else
+				core.add_item(pos, core.ItemStack("craftler_rpg:loot_crate")) -- luacheck: ignore
+			end
+		else
+			core.add_item(pos, core.ItemStack("craftler_rpg:loot_crate")) -- luacheck: ignore
+		end
+
+		if craftler_rpg and craftler_rpg.add_xp then
+			craftler_rpg.add_xp(clicker:get_player_name(), 50)
+		end
+		core.chat_send_player(clicker:get_player_name(),
+			"The keycard hums — the vault door grinds open!")
+	end,
+})
+
 core.register_node("craftler_structures:rune_pillar", {
 	description = "Rune-Lit Pillar",
 	tiles = {"craftler_rune_pillar.png"},

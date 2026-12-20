@@ -41,6 +41,11 @@ local ENEMY_DEFS = {
 		xp = 90, hp_min = 60, hp_max = 70, damage = 7,
 		loot_chance = 1, -- always drops rolled loot on death
 		desc = "Raider Captain",
+		drops = {
+			{name = "craftler_core:scrap", chance = 3, min = 1, max = 2},
+			-- Milestone 33: opens sealed vault doors (50% drop).
+			{name = "craftler_rpg:vault_keycard", chance = 2, min = 1, max = 1},
+		},
 	},
 	-- Named bosses: ranged HP pool and a guaranteed relic-token drop.
 	boss_overseer = {
@@ -48,6 +53,8 @@ local ENEMY_DEFS = {
 		desc = "Overseer Mk-IX",
 		drops = {
 			{name = "craftler_rpg:relic_token", chance = 1, min = 1, max = 1},
+			-- Milestone 33: opens sealed vault doors (50% drop).
+			{name = "craftler_rpg:vault_keycard", chance = 2, min = 1, max = 1},
 		},
 	},
 	boss_colossus = {
@@ -55,6 +62,8 @@ local ENEMY_DEFS = {
 		desc = "Runed Colossus",
 		drops = {
 			{name = "craftler_rpg:relic_token", chance = 1, min = 1, max = 1},
+			-- Milestone 33: opens sealed vault doors (50% drop).
+			{name = "craftler_rpg:vault_keycard", chance = 2, min = 1, max = 1},
 		},
 	},
 }

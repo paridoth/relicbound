@@ -327,6 +327,10 @@ core.register_entity("craftler_rpg:bolt", {
 						if hp and hp > 0 then
 							hit:punch(obj, 1.0, {full_punch_interval = 1.0,
 								damage_groups = {fleshy = self.dmg}}, nil)
+							-- Vampiric Rune: lifesteal heal for the shooter.
+							if rpg.vampiric_heal and self.owner then
+								rpg.vampiric_heal(self.owner)
+							end
 						end
 						-- Arcane Capacitor: lightning splash on impact.
 						if (self.splash or 0) > 0 then
@@ -457,6 +461,7 @@ dofile(modpath .. "/craft.lua")
 dofile(modpath .. "/skills.lua")
 dofile(modpath .. "/loot.lua")
 dofile(modpath .. "/enemies.lua")
+dofile(modpath .. "/sockets.lua")
 dofile(modpath .. "/synergy.lua")
 
 core.log("action", "craftler_rpg loaded from " .. modpath)

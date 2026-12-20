@@ -88,6 +88,11 @@ local function cast_skill(key, player)
 		end)
 	end
 
+	-- Vampiric Rune on the wielded weapon: +2 HP per enemy struck.
+	if hits > 0 and rpg.vampiric_heal then
+		rpg.vampiric_heal(name, hits)
+	end
+
 	core.chat_send_player(name, ("[Skill] %s hits %d target(s)."):format(
 		skill.label, hits))
 	return true, ("%s! (%d hits)"):format(skill.label, hits)
