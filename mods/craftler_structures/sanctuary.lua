@@ -628,7 +628,7 @@ core.register_on_joinplayer(function(player)
 		if core.settings:get_bool("craftler.showcase_mode", false) then return end
 		local spos = craftler_core.get_sanctuary_pos and craftler_core.get_sanctuary_pos()
 		if spos and player and player:is_player() then
-			player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 24})
+			player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 18})
 			core.chat_send_player(player:get_player_name(),
 				"Welcome home — the Sanctuary Estate is yours.")
 		end
@@ -646,7 +646,7 @@ core.register_chatcommand("spawn_sanctuary", {
 		storage:set_string("sanctuary_built", "1")
 		local spos = craftler_core.get_sanctuary_pos and craftler_core.get_sanctuary_pos()
 		if spos then
-			player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 24})
+			player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 18})
 			return true, "Welcome to the Sanctuary Estate."
 		end
 		return false, "Sanctuary position unknown."
@@ -665,7 +665,7 @@ core.register_chatcommand("sanctuary", {
 			spos = craftler_core.get_sanctuary_pos()
 		end
 		if not spos then return false, "Sanctuary position unknown." end
-		player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 24})
+		player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 18})
 		return true, "Welcome back to the Sanctuary courtyard."
 	end,
 })

@@ -218,7 +218,7 @@ core.register_on_respawnplayer(function(player)
 	core_storage:set_string("grave_pending_" .. name, "")
 	local spos = craftler_core.get_sanctuary_pos()
 	if not spos then return end
-	player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 24})
+	player:move_to({x = spos.x, y = spos.y + 1, z = spos.z - 18})
 end)
 
 --- Right-click handler for the gravestone node: give everything back.
