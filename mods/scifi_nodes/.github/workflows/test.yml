@@ -1,0 +1,14 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: buckaroobanzay/mtt@main
+      with:
+        modname: scifi_nodes
+        git_dependencies: |
+          https://github.com/BuckarooBanzay/mtt
+          https://github.com/BuckarooBanzay/promise
+          https://github.com/OgelGames/fakelib

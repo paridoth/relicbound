@@ -22,10 +22,10 @@ core.register_node("craftler_core:dirt", {
 	is_ground_content = true,
 })
 
--- Crafted result of stone (placeholder cobble).
+-- Crafted result of stone.
 core.register_node("craftler_core:cobble", {
 	description = "Cobble",
-	tiles = {"craftler_stone.png"},
+	tiles = {"craftler_cobble.png"},
 	groups = {cracky = 2, stone = 1},
 })
 

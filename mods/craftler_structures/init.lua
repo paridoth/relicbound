@@ -1,4 +1,5 @@
 -- craftler_structures: procedural above-ground and underground structures.
+-- luacheck: globals mobs
 
 local modname = core.get_current_modname()
 local Structures = dofile(core.get_modpath(modname) .. "/generator.lua")
@@ -39,6 +40,78 @@ core.register_node("craftler_structures:grate", {
 	drawtype = "allfaces",
 	walkable = true,
 	groups = {cracky = 2, oddly_breakable_by_hand = 2},
+})
+
+-- Decorative / structure blocks (Milestone 12) --------------------------------
+
+core.register_node("craftler_structures:stone_brick", {
+	description = "Fitted Stone Bricks",
+	tiles = {"craftler_stone_brick.png"},
+	groups = {cracky = 2, stone = 1},
+})
+
+core.register_node("craftler_structures:metal_trim", {
+	description = "Vault Steel Trim",
+	tiles = {"craftler_metal_trim.png"},
+	groups = {cracky = 1, metal = 1},
+})
+
+core.register_node("craftler_structures:vault_glass", {
+	description = "Reinforced Vault Glass",
+	tiles = {"craftler_vault_glass.png"},
+	drawtype = "glasslike",
+	paramtype = "light",
+	sunlight_propagates = true,
+	use_texture_alpha = "clip",
+	groups = {cracky = 3, glass = 1, oddly_breakable_by_hand = 2},
+})
+
+core.register_node("craftler_structures:neon_sign", {
+	description = "Wasteland Neon Sign",
+	tiles = {"craftler_neon_sign.png"},
+	light_source = 10,
+	groups = {oddly_breakable_by_hand = 2, snappy = 2},
+})
+
+core.register_node("craftler_structures:lantern", {
+	description = "Wrought-Iron Lantern",
+	tiles = {"craftler_lantern.png"},
+	light_source = 12,
+	groups = {oddly_breakable_by_hand = 3},
+})
+
+core.register_node("craftler_structures:bookshelf", {
+	description = "Bookshelf",
+	tiles = {"craftler_bookshelf.png"},
+	drops = {"craftler_bookshelf.png"},
+	groups = {snappy = 3, choppy = 3, oddly_breakable_by_hand = 3,
+		flammable = 2, wood = 1},
+})
+
+core.register_node("craftler_structures:forge", {
+	description = "Stone Hearth Forge",
+	tiles = {"craftler_forge.png"},
+	light_source = 9,
+	groups = {cracky = 3, stone = 1},
+})
+
+core.register_node("craftler_structures:carpet", {
+	description = "Woven Rug",
+	tiles = {"craftler_carpet.png"},
+	groups = {oddly_breakable_by_hand = 3, flammable = 3},
+})
+
+core.register_node("craftler_structures:vent", {
+	description = "Industrial Air Vent",
+	tiles = {"craftler_vent.png"},
+	groups = {cracky = 2, metal = 1, oddly_breakable_by_hand = 2},
+})
+
+core.register_node("craftler_structures:rune_pillar", {
+	description = "Rune-Lit Pillar",
+	tiles = {"craftler_rune_pillar.png"},
+	light_source = 6,
+	groups = {cracky = 3, stone = 1},
 })
 
 -- Mapgen ---------------------------------------------------------------------
