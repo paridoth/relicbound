@@ -177,6 +177,11 @@ local function build_estate()
 	set(ctx, -1, sy + 1, -6, planter)
 	set(ctx, 2, sy + 1, -6, planter)
 
+	-- Monster Rancher Shrine in the conservatory center (if craftler_ranch).
+	if core.registered_nodes["craftler_ranch:shrine"] then
+		set(ctx, 0, sy + 1, 0, "craftler_ranch:shrine")
+	end
+
 	-- Garden Courtyard (north-east): irrigated planter beds -------------------
 	local has_soil = core.registered_nodes["craftler_homestead:garden_soil"] ~= nil
 	if has_soil then
