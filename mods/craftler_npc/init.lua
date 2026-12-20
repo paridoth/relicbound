@@ -40,8 +40,51 @@ local pending_dialogs = {} -- player name -> {entity = ref}
 -- character.b3d faces +z at yaw=0 (same convention as the player model).
 local NPC_TEXTURES_BASE = "character.png"
 
-local function npc_textures(hex)
-	return {NPC_TEXTURES_BASE .. "^[colorize:" .. (hex or "#ffffff") .. ":80"}
+-- Default RPG stats for every NPC; persisted in staticdata and growable.
+local DEFAULT_STATS = {
+	level = 1, xp = 0, max_hp = 25, hp = 25, atk_dmg = 4, kills = 0,
+}
+
+local function npc_textures(hex, skin)
+	local base = (type(skin) == "string" and skin ~= "") and skin
+		or NPC_TEXTURES_BASE
+	return {base .. "^[colorize:" .. (hex or "#ffffff") .. ":80"}
+end
+
+local function copy_stats(src)
+	local stats = {}
+	for k, v in pairs(DEFAULT_STATS) do stats[k] = v end
+	if type(src) == "table" then
+		for k in pairs(DEFAULT_STATS) do
+			if type(src[k]) == "number" then stats[k] = src[k] end
+		end
+	end
+	return stats
+end
+
+-- 'Name Lv.<level> (Role | Faction) [<hp>/<max_hp> HP]'
+local function npc_label(self)
+	local p, s = self.persona, self.stats
+	local role_faction = p.role or "villager"
+	if p.faction_name then
+		role_faction = ("%s | %s"):format(p.role or "villager", p.faction_name)
+	end
+	return ("%s Lv.%d (%s) [%d/%d HP]"):format(
+		p.name, s.level, role_faction,
+		math.floor(s.hp), s.max_hp)
+end
+
+local function refresh_nametag(self)
+	if self.object and self.object.set_properties then
+		self.object:set_properties({nametag = npc_label(self)})
+	end
+end
+
+-- Announce a message in nearby chat (players within 30 nodes).
+local function announce_nearby(pos, msg)
+	for _, o in ipairs(core.get_objects_inside_radius(pos or {x=0,y=0,z=0}, 30)) do
+		if o:is_player() then core.chat_send_player(o:get_player_name(), msg) end
+	end
 end
 
 -- Only touch the animation when the state actually changes.
@@ -58,6 +101,113 @@ local function set_anim(self, state)
 	if self.object and self.object.set_animation then
 		self.object:set_animation(anim.range, anim.speed, 0, true)
 	end
+end
+
+-- Dungeon combat ---------------------------------------------------------------
+
+local HOSTILE_PREFIXES = {"craftler_rpg:", "mobs_monster:"}
+
+local function is_hostile_name(name)
+	if type(name) ~= "string" then return false end
+	for _, prefix in ipairs(HOSTILE_PREFIXES) do
+		if name:sub(1, #prefix) == prefix then return true end
+	end
+	return false
+end
+
+local function target_alive(ref)
+	if not ref then return false end
+	local ok, hp = pcall(function() return ref:get_hp() end)
+	return ok and type(hp) == "number" and hp > 0
+end
+
+-- Nearest living hostile mob (craftler_rpg:* / mobs_monster:*) within range.
+local function find_hostile(pos, self_obj, radius)
+	local best, best_dist
+	for _, o in ipairs(core.get_objects_inside_radius(pos, radius or 10)) do
+		if o ~= self_obj then
+			local ent = o:get_luaentity()
+			if ent and is_hostile_name(ent.name) and target_alive(o) then
+				local d = vector.distance(pos, o:get_pos())
+				if not best_dist or d < best_dist then
+					best, best_dist = o, d
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- Award kills + XP; level up at level*60 XP with stat growth and full heal.
+local function npc_on_kill(self)
+	self.stats.kills = (self.stats.kills or 0) + 1
+	self.stats.xp = (self.stats.xp or 0) + 40
+	while self.stats.level * 60 <= self.stats.xp do
+		self.stats.xp = self.stats.xp - self.stats.level * 60
+		self.stats.level = self.stats.level + 1
+		self.stats.max_hp = self.stats.max_hp + 5
+		self.stats.atk_dmg = self.stats.atk_dmg + 1
+		self.stats.hp = self.stats.max_hp
+		if self.object then
+			self.object:set_properties({hp_max = self.stats.max_hp})
+			if self.object.set_hp then
+				self.object:set_hp(self.stats.hp)
+			end
+			refresh_nametag(self)
+		end
+		announce_nearby(self.object and self.object:get_pos(),
+			("%s reached Lv.%d!"):format(
+			self.persona.name or "Someone", self.stats.level))
+	end
+	refresh_nametag(self)
+end
+
+-- Fight behaviour while following / guarding / delving. Returns true when the
+-- NPC is actively engaged with a hostile mob this step.
+local function npc_combat_step(self, dtime)
+	if not (self.following or self.guard_pos or self.mode == "delve") then
+		return false
+	end
+	local obj = self.object
+	if not obj then return false end
+
+	-- Resolve the previous target if it just died or vanished.
+	if self._combat_target and not target_alive(self._combat_target) then
+		self._combat_target = nil
+		npc_on_kill(self)
+	end
+
+	local target = self._combat_target
+	if not target_alive(target) then
+		target = find_hostile(obj:get_pos(), obj, 10)
+		self._combat_target = target
+	end
+	if not target then return false end
+
+	-- Close in on the target and punch it every ~1.1 seconds.
+	local delta = vector.subtract(target:get_pos(), obj:get_pos())
+	delta.y = 0
+	local dist = math.sqrt(delta.x * delta.x + delta.z * delta.z)
+	if dist > 1.6 then
+		local dir = vector.normalize({x = delta.x, y = 0, z = delta.z})
+		obj:set_yaw(math.atan2(dir.x, dir.z))
+		local vel = obj:get_velocity() or {x = 0, y = 0, z = 0}
+		obj:set_velocity({x = dir.x * WALK_SPEED, y = vel.y,
+			z = dir.z * WALK_SPEED})
+		set_anim(self, "walk")
+	elseif dist > 2.6 then
+		-- In melee range but still backing off? just face the target.
+		local dir = vector.normalize({x = delta.x, y = 0, z = delta.z})
+		obj:set_yaw(math.atan2(dir.x, dir.z))
+	end
+	self._atk_cd = (self._atk_cd or 0) + dtime
+	if dist <= 2.6 and self._atk_cd >= 1.1 then
+		self._atk_cd = 0
+		local dir = vector.normalize({x = delta.x, y = 0, z = delta.z})
+		obj:punch(self.object, 1.0, {full_punch_interval = 1.0,
+			damage_groups = {fleshy = self.stats.atk_dmg}}, dir)
+	end
+	return true
 end
 
 core.register_entity("craftler_npc:villager", {
@@ -77,6 +227,7 @@ core.register_entity("craftler_npc:villager", {
 		self.persona = nil
 		self.history = {}
 		self.memory = {}
+		self.stats = copy_stats(nil)
 		local data = nil
 		if staticdata and staticdata ~= "" then
 			data = core.deserialize(staticdata)
@@ -84,6 +235,7 @@ core.register_entity("craftler_npc:villager", {
 				self.persona = data.persona
 				self.history = type(data.history) == "table" and data.history or {}
 				self.memory = type(data.memory) == "table" and data.memory or {}
+				self.stats = copy_stats(data.stats)
 			end
 		end
 		if not self.persona then
@@ -91,18 +243,20 @@ core.register_entity("craftler_npc:villager", {
 		end
 		if type(data) == "table" then
 			self.following = data.following or nil
+			self.guard_pos = data.guard_pos or nil
+			self.mode = data.mode or nil
 		else
 			self.following = nil
 		end
 		local p = self.persona
-		local label = ("%s (%s)"):format(p.name, p.role)
-		if p.faction_name then
-			label = ("%s (%s | %s)"):format(p.name, p.role, p.faction_name)
-		end
+		local scale = tonumber(p.scale) or 1
+		if scale < 0.5 or scale > 2 then scale = 1 end
 		self.object:set_properties({
-			textures = npc_textures(p.color),
-			nametag = label,
+			textures = npc_textures(p.color, p.skin),
+			nametag = npc_label(self),
 			stepheight = 1.1,
+			visual_size = {x = scale, y = scale, z = scale},
+			hp_max = self.stats.max_hp,
 		})
 		self._anim_state = nil
 		set_anim(self, "idle")
@@ -112,7 +266,8 @@ core.register_entity("craftler_npc:villager", {
 
 	get_staticdata = function(self)
 		return core.serialize({persona = self.persona, history = self.history,
-			memory = self.memory, following = self.following})
+			memory = self.memory, following = self.following,
+			guard_pos = self.guard_pos, mode = self.mode, stats = self.stats})
 	end,
 
 	-- Wander/idle state machine -------------------------------------------------
@@ -144,6 +299,9 @@ core.register_entity("craftler_npc:villager", {
 			return
 		end
 		self._dialog_until = nil
+
+		-- Dungeon combat takes priority over follow/wander behaviour.
+		if npc_combat_step(self, dtime) then return end
 
 		-- Follow behavior: walk toward the followed player when they get away.
 	if self.following and self.following ~= "" then
@@ -205,6 +363,18 @@ core.register_entity("craftler_npc:villager", {
 		local name = clicker:get_player_name()
 		self._dialog_until = os.time() + DIALOG_LOOK_TIMEOUT
 		craftler_npc_show_dialog(name, self)
+	end,
+
+	on_death = function(self, killer) -- luacheck: ignore killer
+		local p = self.persona or {}
+		core.chat_send_all(("%s (Lv.%d) has fallen in battle!"):format(
+			p.name or "An NPC", (self.stats and self.stats.level) or 1))
+		if self.object then
+			local pos = self.object:get_pos()
+			for _ = 1, 3 do
+				core.add_item(pos, {name = "craftler_core:scrap", count = 1})
+			end
+		end
 	end,
 })
 
