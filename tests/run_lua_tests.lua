@@ -203,6 +203,10 @@ core = {
 
 	chat_send_player = function(name, msg) chat_log[#chat_log + 1] = {name, msg} end,
 
+	settings = {get = function(_, _) return nil end, get_bool = function() return false end},
+	request_http_api = function() return nil end, -- offline: pets use sound fallback
+	show_formspec = function() end,
+
 	formspec_escape = function(s) return s end,
 	log = function() end,
 	after = function(_, fn) fn() end,
@@ -615,6 +619,44 @@ do
 	for i, v in ipairs(m1) do
 		assert(v == m2[i], "chaos: material picks are deterministic")
 	end
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 9: craftler_pets — entity def, staticdata round-trip, whistle item
+-- ---------------------------------------------------------------------------
+dofile(MODS .. "/craftler_pets/init.lua")
+do
+	local ent = core.registered_entities["craftler_pets:pet"]
+	assert(ent, "pets: craftler_pets:pet entity registered")
+	assert(ent.initial_properties.visual == "cube",
+		"pets: cube visual with per-species visual_size on activate")
+
+	-- on_activate restores species/name/owner/history and sets the nametag.
+	local props
+	local obj = {
+		set_properties = function(_, p) props = p end,
+		get_pos = function() return {x = 0, y = 1, z = 0} end,
+	}
+	local sd = core.serialize({species = "frog", name = "Puddles",
+		owner = "hero", history = {{role = "user", content = "hi"}}})
+	ent.on_activate({object = obj}, sd)
+	assert(props and props.nametag == "Puddles (frog)", "pets: nametag format")
+	local tex = props.textures[1]
+	assert(tex == "pet_frog.png", "pets: species texture mapping")
+
+	-- get_staticdata round-trips the chat history.
+	local ent_tbl = {object = obj}
+	ent_tbl.species, ent_tbl.name, ent_tbl.owner = "dog", "Rex", "hero"
+	ent_tbl.history = {{role = "user", content = "hello"}}
+	local back = core.deserialize(ent.get_staticdata(ent_tbl))
+	assert(back and back.name == "Rex" and back.species == "dog"
+		and back.owner == "hero" and #back.history == 1,
+		"pets: staticdata persists species/name/owner/history")
+
+	assert(core.registered_items["craftler_pets:pet_whistle"],
+		"pets: Pet Summon Whistle craftitem registered")
+	assert(core.registered_items["craftler_pets:pet_whistle"].description
+		== "Pet Summon Whistle", "pets: whistle description")
 end
 
 -- ---------------------------------------------------------------------------
