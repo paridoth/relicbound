@@ -26,6 +26,27 @@ local llm_client = LLM.new(http_api, {
 	max_tokens = tonumber(core.settings:get("craftler_npc.llm_max_tokens")) or 180,
 })
 
+-- Voice bridge (local TTS/STT) -------------------------------------------------
+
+local voice_enabled = core.settings:get_bool("craftler_npc.voice_enabled", false)
+local voice_url = core.settings:get("craftler_npc.voice_url")
+	or "http://127.0.0.1:8765"
+
+-- Speak text aloud through the local Voice Bridge (async; never breaks gameplay).
+local function voice_speak(persona, text)
+	if not voice_enabled or not http_api or not text then return end
+	http_api:fetch({
+		url = voice_url .. "/speak",
+		method = "POST",
+		headers = {["Content-Type"] = "application/json"},
+		data = core.write_json({
+			npc_id = (persona and persona.id) or "player",
+			name = (persona and persona.name) or "",
+			text = text,
+		}),
+	}, function(_) end) -- ignore connection errors silently
+end
+
 -- Entity registration --------------------------------------------------------
 
 local HISTORY_CAP = 10
@@ -532,6 +553,8 @@ local function dialog_formspec(self, status_text)
 		"field[0.5,6.6;5.6,1;msg;Say something:;]",
 		"button[6.3,6.4;1.8,1;send;Send]",
 		"button[8.3,6.4;2.5,1;trade;Trade / Services]",
+		"button[9.9,6.4;0.9,1;mic;Mic]",
+		"tooltip[mic;Speak (Voice Bridge)]",
 		-- Quick orders: switch mode immediately, no LLM round-trip.
 		"button[0.5,7.7;2.5,0.9;explore;Explore]",
 		"button[3.1,7.7;2.5,0.9;delve;Delve]",
@@ -674,6 +697,7 @@ local function send_to_llm(player_name, self, user_text)
 		if reply then
 			reply = apply_action_tags(reply, player_name, self)
 			craftler_npc_append_history(self, "assistant", reply)
+			voice_speak(p, reply)
 			core.show_formspec(player_name, "craftler_npc:chat",
 				dialog_formspec(self, ""))
 		else
@@ -692,6 +716,41 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 	local sent_by_enter = fields.key_enter or (fields.key_enter_field == "msg")
 	if fields.trade then
 		Trade.show(name, pending.entity)
+		return
+	end
+	if fields.mic then
+		if not voice_enabled or not http_api then
+			core.chat_send_player(name,
+				"Voice is disabled. Enable craftler_npc.voice_enabled "
+				.. "in minetest.conf (or use /npc_voice) and run "
+				.. "tools/voice_bridge.py.")
+		else
+			craftler_npc_show_dialog(name, pending.entity, "Listening...")
+			http_api:fetch({
+				url = voice_url .. "/listen",
+				method = "POST",
+				headers = {["Content-Type"] = "application/json"},
+				data = core.write_json({seconds = 4}),
+			}, function(res)
+				local pending_now = pending_dialogs[name]
+				if not pending_now then return end
+				local text = nil
+				if res and res.succeeded then
+					local ok, data = pcall(core.parse_json, res.data)
+					if ok and type(data) == "table" and data.ok
+						and type(data.text) == "string"
+						and data.text ~= "" then
+						text = data.text
+					end
+				end
+				if text then
+					send_to_llm(name, pending_now.entity, text)
+				else
+					craftler_npc_show_dialog(name, pending_now.entity,
+						"Voice: no speech detected.")
+				end
+			end)
+		end
 		return
 	end
 	-- Quick-order buttons: switch mode immediately, no LLM round-trip.
@@ -840,6 +899,20 @@ core.register_chatcommand("npc_think", {
 			end)
 		return true, ("%s ponders your words..."):format(npc_ent.persona.name
 			or "The NPC")
+	end,
+})
+
+-- /npc_voice: toggle local TTS/STT voice at runtime for testing.
+core.register_chatcommand("npc_voice", {
+	description = "Toggle local TTS/STT voice (Voice Bridge) at runtime.",
+	func = function(name)
+		voice_enabled = not voice_enabled
+		if voice_enabled then
+			return true, ("Voice enabled — speaking via %s "
+				.. "(run tools/voice_bridge.py if it isn't running).")
+				:format(voice_url)
+		end
+		return true, "Voice disabled."
 	end,
 })
 
