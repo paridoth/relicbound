@@ -45,7 +45,33 @@ rm -rf "$STAGE_DIR" "$TMP_ZIP"
 echo "Game updated at $GAME_DIR"
 
 # ---------------------------------------------------------------------------
-# 3) Flatpak override so the sandbox can see the game directory.
+# 3) Configure LAN NPC LLM endpoint in minetest.conf (safe/idempotent).
+# ---------------------------------------------------------------------------
+CONF_FILE="$MINETEST_DIR/minetest.conf"
+touch "$CONF_FILE"
+set_conf() {
+	local key="$1" val="$2"
+	if grep -qE "^${key}[[:space:]]*=" "$CONF_FILE"; then
+		sed -i -E "s|^${key}[[:space:]]*=.*|${key} = ${val}|" "$CONF_FILE"
+	else
+		printf '%s = %s\n' "$key" "$val" >> "$CONF_FILE"
+	fi
+}
+set_conf "secure.http_mods" "craftler_npc"
+set_conf "craftler_npc.llm_url" "http://100.83.48.106:8080/v1/chat/completions"
+set_conf "craftler_npc.llm_model" "llama-3.1-8b-instruct"
+if ! grep -qE "^craftler_npc\.llm_api_key[[:space:]]*=" "$CONF_FILE"; then
+	LLM_KEY="${RELICBOUND_LLM_KEY:-}"
+	if [ -z "$LLM_KEY" ] && [ -t 0 ]; then
+		read -r -p "Enter LAN NPC LLM API key (or press Enter to skip for offline mode): " LLM_KEY
+	fi
+	if [ -n "$LLM_KEY" ]; then
+		set_conf "craftler_npc.llm_api_key" "$LLM_KEY"
+	fi
+fi
+
+# ---------------------------------------------------------------------------
+# 4) Flatpak override so the sandbox can see the game directory.
 # ---------------------------------------------------------------------------
 flatpak override --user "$APP_ID" \
 	--filesystem="$HOME/.var/app/$APP_ID/.minetest" || true

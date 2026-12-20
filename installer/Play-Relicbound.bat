@@ -84,8 +84,30 @@ if not exist "%GAME_DIR%\game.conf" (
 )
 
 rem ---------------------------------------------------------------------------
-rem 3) Launch Luanti with the Relicbound game selected
+rem 3) Configure LAN NPC LLM endpoint in portable minetest.conf (safe/idempotent)
+rem ---------------------------------------------------------------------------
+set "CONF_FILE=%LUANTI_DIR%\minetest.conf"
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$conf='%CONF_FILE%';" ^
+  "$lines = if (Test-Path $conf) { Get-Content $conf } else { @() };" ^
+  "function Set-Conf($k, $v) {" ^
+  "  $pat = '^' + [regex]::Escape($k) + '\s*=';" ^
+  "  if ($script:lines -match $pat) { $script:lines = $script:lines -replace ($pat + '.*'), ($k + ' = ' + $v) }" ^
+  "  else { $script:lines += ($k + ' = ' + $v) }" ^
+  "}" ^
+  "Set-Conf 'secure.http_mods' 'craftler_npc';" ^
+  "Set-Conf 'craftler_npc.llm_url' 'http://100.83.48.106:8080/v1/chat/completions';" ^
+  "Set-Conf 'craftler_npc.llm_model' 'llama-3.1-8b-instruct';" ^
+  "if (-not ($lines -match '^craftler_npc\.llm_api_key\s*=')) {" ^
+  "  $k = $env:RELICBOUND_LLM_KEY;" ^
+  "  if (-not $k) { $k = Read-Host 'Enter LAN NPC LLM API key (or press Enter to skip for offline mode)' };" ^
+  "  if ($k) { Set-Conf 'craftler_npc.llm_api_key' $k }" ^
+  "}" ^
+  "Set-Content -Path $conf -Value $lines -Encoding ASCII;"
+
+rem ---------------------------------------------------------------------------
+rem 4) Launch Luanti with the Relicbound game selected
 rem ---------------------------------------------------------------------------
 echo Starting Luanti...
-start "" "%LUANTI_EXE%" --gameid relicbound --gamesdir "%GAMES_DIR%"
+start "" "%LUANTI_EXE%" --gameid relicbound --gamesdir "%GAMES_DIR%" --config "%CONF_FILE%"
 exit /b 0
