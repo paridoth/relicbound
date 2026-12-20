@@ -3,6 +3,9 @@
 local modname = core.get_current_modname()
 local modpath = core.get_modpath(modname)
 
+-- Cross-mod Lua API table (populated further down / by coop.lua).
+craftler_core = craftler_core or {}
+
 core.log("action", "craftler_core loaded from " .. modpath)
 
 -- Placeholder starter node: simple stone.
@@ -655,3 +658,9 @@ core.register_chatcommand("spawn_scribe", {
 		return true, "The Design Scribe appears and opens the ledger."
 	end,
 })
+
+-- Books (Explorer's Field Guide / World Chronicle Tome) ----------------------
+dofile(modpath .. "/books.lua")
+
+-- Co-op & Ghost Mode (/ghost) ------------------------------------------------
+dofile(modpath .. "/coop.lua")

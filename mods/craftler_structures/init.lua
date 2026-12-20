@@ -667,3 +667,6 @@ core.register_on_joinplayer(function(player)
 			z = math.floor(p.z + 0.5)}, true)
 	end)
 end)
+
+-- Sanctuary Mansion safe zone (Milestone 24).
+dofile(core.get_modpath(modname) .. "/sanctuary.lua")
