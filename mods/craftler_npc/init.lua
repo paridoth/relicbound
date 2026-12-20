@@ -162,10 +162,11 @@ local function npc_on_kill(self)
 	refresh_nametag(self)
 end
 
--- Fight behaviour while following / guarding / delving. Returns true when the
--- NPC is actively engaged with a hostile mob this step.
+-- Fight behaviour while following / guarding / delving / exploring. Returns
+-- true when the NPC is actively engaged with a hostile mob this step.
 local function npc_combat_step(self, dtime)
-	if not (self.following or self.guard_pos or self.mode == "delve") then
+	if not (self.following or self.guard_pos or self.mode == "delve"
+		or self.mode == "explore" or self.mode == "guard") then
 		return false
 	end
 	local obj = self.object
@@ -208,6 +209,75 @@ local function npc_combat_step(self, dtime)
 			damage_groups = {fleshy = self.stats.atk_dmg}}, dir)
 	end
 	return true
+end
+
+-- Behaviour modes ---------------------------------------------------------------
+
+---Pick a target for explore mode: the nearest charted landmark (if
+-- craftler_structures exposes one) at least 15 blocks away, else a random
+-- point 25-40 blocks from the NPC.
+local function pick_explore_target(self)
+	local obj = self.object
+	if not obj then return nil end
+	local pos = obj:get_pos()
+	if not pos then return nil end
+
+	-- Prefer the nearest landmark charted by craftler_structures, if any.
+	local structures = _G["craftler_structures"]
+	if type(structures) == "table" and type(structures.get_landmarks)
+			== "function" then
+		local ok, list = pcall(structures.get_landmarks)
+		if ok and type(list) == "table" then
+			local best, best_d
+			for _, lm in ipairs(list) do
+				if type(lm) == "table" and lm.x and lm.z then
+					local d = vector.distance(pos, {x = lm.x, y = lm.y or 0,
+						z = lm.z})
+					if d >= 15 and (not best_d or d < best_d) then
+						best, best_d = {x = lm.x, y = lm.y or pos.y,
+							z = lm.z}, d
+					end
+				end
+			end
+			if best then return best end
+		end
+	end
+
+	-- Fallback: a random point 25-40 blocks away.
+	local ang = math.random() * 2 * math.pi
+	local dist = 25 + math.random() * 15
+	return {x = pos.x + math.sin(ang) * dist, y = pos.y,
+		z = pos.z + math.cos(ang) * dist}
+end
+
+-- Mode switches (used by LLM tags and quick-order buttons alike).
+local function set_mode_explore(self)
+	self.mode = "explore"
+	self.guard_pos = nil
+	self.explore_target = pick_explore_target(self)
+	announce_nearby(self.object and self.object:get_pos(),
+		("%s sets out to explore!"):format(
+		(self.persona and self.persona.name) or "Someone"))
+end
+
+local function set_mode_delve(self, player_name)
+	self.mode = "delve"
+	self.following = player_name
+	announce_nearby(self.object and self.object:get_pos(),
+		("%s is delving with you!"):format(
+		(self.persona and self.persona.name) or "Someone"))
+end
+
+local function set_mode_guard(self)
+	if not self.object then return end
+	self.mode = "guard"
+	self.guard_pos = vector.round(self.object:get_pos())
+	self.following = nil
+end
+
+local function set_mode_rest(self)
+	self.mode = "rest"
+	self.following = nil
 end
 
 core.register_entity("craftler_npc:villager", {
@@ -302,6 +372,61 @@ core.register_entity("craftler_npc:villager", {
 
 		-- Dungeon combat takes priority over follow/wander behaviour.
 		if npc_combat_step(self, dtime) then return end
+
+		local vel_now = obj:get_velocity() or {x = 0, y = 0, z = 0}
+
+		-- Rest: stand still and recover +1 HP every 1.5s up to max_hp.
+		if self.mode == "rest" then
+			obj:set_velocity({x = 0, y = vel_now.y, z = 0})
+			set_anim(self, "idle")
+			self._rest_timer = (self._rest_timer or 0) + dtime
+			while self._rest_timer >= 1.5 do
+				self._rest_timer = self._rest_timer - 1.5
+				if self.stats.hp < self.stats.max_hp then
+					self.stats.hp = math.min(self.stats.max_hp,
+						self.stats.hp + 1)
+					if obj.set_hp then obj:set_hp(self.stats.hp) end
+					refresh_nametag(self)
+				end
+			end
+			return
+		end
+
+		-- Guard: hold position (combat above already handles hostiles).
+		if self.mode == "guard" then
+			obj:set_velocity({x = 0, y = vel_now.y, z = 0})
+			set_anim(self, "idle")
+			return
+		end
+
+		-- Explore: walk toward the chosen target; on arrival, guard it.
+		if self.mode == "explore" then
+			if not self.explore_target then
+				self.explore_target = pick_explore_target(self)
+			end
+			local target = self.explore_target
+			if target then
+				local delta = vector.subtract(target, obj:get_pos())
+				delta.y = 0
+				local dist = math.sqrt(delta.x * delta.x + delta.z * delta.z)
+				if dist <= 4 then
+					announce_nearby(obj:get_pos(), ("%s has arrived — "
+						.. "standing watch here!"):format(
+						(self.persona and self.persona.name) or "Someone"))
+					self.explore_target = nil
+					set_mode_guard(self)
+					return
+				end
+				local dir = vector.normalize(delta)
+				obj:set_yaw(math.atan2(dir.x, dir.z))
+				obj:set_velocity({x = dir.x * WALK_SPEED, y = vel_now.y,
+					z = dir.z * WALK_SPEED})
+				set_anim(self, "walk")
+				return
+			end
+			-- No target obtainable: settle into guard mode.
+			self.mode = "guard"
+		end
 
 		-- Follow behavior: walk toward the followed player when they get away.
 	if self.following and self.following ~= "" then
@@ -400,16 +525,21 @@ local function dialog_formspec(self, status_text)
 	local p = self.persona
 	local esc = core.formspec_escape
 	local lines = {
-		"size[11,8.4]",
+		"size[11,9.6]",
 		("label[0.3,0.1;%s — %s]"):format(esc(p.name), esc(p.role)),
 		("textarea[0.5,0.8;7.6,5.4;;Dialogue;%s]"):format(esc(format_dialog_log(self.history))),
 		"field_close_on_enter[msg;false]",
 		"field[0.5,6.6;5.6,1;msg;Say something:;]",
 		"button[6.3,6.4;1.8,1;send;Send]",
 		"button[8.3,6.4;2.5,1;trade;Trade / Services]",
+		-- Quick orders: switch mode immediately, no LLM round-trip.
+		"button[0.5,7.7;2.5,0.9;explore;Explore]",
+		"button[3.1,7.7;2.5,0.9;delve;Delve]",
+		"button[5.7,7.7;2.5,0.9;guard;Guard]",
+		"button[8.3,7.7;2.5,0.9;rest;Rest]",
 	}
 	if status_text and status_text ~= "" then
-		lines[#lines + 1] = ("label[0.3,7.6;%s]"):format(esc(status_text))
+		lines[#lines + 1] = ("label[0.3,8.7;%s]"):format(esc(status_text))
 	end
 	return table.concat(lines, "\n")
 end
@@ -476,6 +606,24 @@ local function apply_action_tags(reply, player_name, self)
 		end
 	end
 
+	-- Movement/goal tags: [EXPLORE], [DELVE], [GUARD], [REST].
+	if reply:find("%[EXPLORE%]") then
+		reply = reply:gsub("%[EXPLORE%]", "")
+		set_mode_explore(self)
+	end
+	if reply:find("%[DELVE%]") then
+		reply = reply:gsub("%[DELVE%]", "")
+		set_mode_delve(self, player_name)
+	end
+	if reply:find("%[GUARD%]") then
+		reply = reply:gsub("%[GUARD%]", "")
+		set_mode_guard(self)
+	end
+	if reply:find("%[REST%]") then
+		reply = reply:gsub("%[REST%]", "")
+		set_mode_rest(self)
+	end
+
 	reply = (reply:gsub("%s+$", ""))
 	return reply
 end
@@ -494,6 +642,13 @@ local function build_extra_ctx(player_name, self)
 		end
 		ctx.player_name = player_name
 		ctx.reps = reps
+	end
+	-- Live RPG status so the NPC can act on its own condition.
+	if self and type(self.stats) == "table" then
+		local s = self.stats
+		ctx.stats_summary = ("Level %d, %d/%d HP, %d kills, mode: %s"):format(
+			s.level or 1, math.floor(s.hp or 0), s.max_hp or 1,
+			s.kills or 0, self.mode or "idle")
 	end
 	if next(ctx) == nil then return nil end
 	return ctx
@@ -539,6 +694,11 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 		Trade.show(name, pending.entity)
 		return
 	end
+	-- Quick-order buttons: switch mode immediately, no LLM round-trip.
+	if fields.explore then set_mode_explore(pending.entity) end
+	if fields.delve then set_mode_delve(pending.entity, name) end
+	if fields.guard then set_mode_guard(pending.entity) end
+	if fields.rest then set_mode_rest(pending.entity) end
 	if (sent_by_button or sent_by_enter) and fields.msg and fields.msg ~= "" then
 		send_to_llm(name, pending.entity, fields.msg)
 	end
@@ -605,6 +765,81 @@ core.register_chatcommand("npc_test", {
 			end
 		end)
 		return true, ("Asking %s the %s..."):format(persona.name, persona.role)
+	end,
+})
+
+-- /npc_think: relay a message to the nearest NPC's LLM and let it act.
+core.register_chatcommand("npc_think", {
+	description = "Ask the nearest NPC to think (and act) on your behalf.",
+	params = "<message>",
+	func = function(name, param)
+		local player = core.get_player_by_name(name)
+		if not player then return false, "Player not found." end
+		local pos = player:get_pos()
+		if not pos then return false, "Could not find your position." end
+
+		-- Find the nearest craftler_npc:villager within 15 blocks.
+		local npc_ent, best_d
+		for _, o in ipairs(core.get_objects_inside_radius(pos, 15)) do
+			if not (o.is_player and o:is_player())
+					and o.get_name and o:get_name()
+					== "craftler_npc:villager" then
+				local ent = o:get_luaentity()
+				if ent then
+					local d = vector.distance(pos, o:get_pos())
+					if not best_d or d < best_d then
+						npc_ent, best_d = ent, d
+					end
+				end
+			end
+		end
+		if not npc_ent or not npc_ent.persona then
+			return false, "No NPC is near enough to think."
+		end
+
+		-- Count nearby hostiles and charted landmarks for the LLM.
+		local enemy_count = 0
+		for _, o in ipairs(core.get_objects_inside_radius(pos, 15)) do
+			local ent = o:get_luaentity()
+			if ent and is_hostile_name(ent.name) and target_alive(o) then
+				enemy_count = enemy_count + 1
+			end
+		end
+		local landmark_count = nil
+		local structures = _G["craftler_structures"]
+		if type(structures) == "table" and type(structures.get_landmarks)
+				== "function" then
+			local ok, list = pcall(structures.get_landmarks)
+			if ok and type(list) == "table" then landmark_count = #list end
+		end
+
+		local stats = npc_ent.stats or {}
+		local user_msg = ("[status: %d/%d HP, mode: %s, nearby enemies: %d, "
+			.. "charted landmarks: %s] %s"):format(
+			math.floor(stats.hp or 0), stats.max_hp or DEFAULT_STATS.max_hp,
+			npc_ent.mode or "idle", enemy_count,
+			tostring(landmark_count or "unknown"),
+			param ~= "" and param or "What do you make of this place?")
+
+		local messages = {
+			{role = "system", content = Generator.build_system_prompt(
+				npc_ent.persona, build_extra_ctx(name, npc_ent))},
+			{role = "user", content = user_msg},
+		}
+		llm_client:chat(npc_ent.persona.id or ("npc_" .. name), messages,
+			function(reply, err)
+				if not reply then
+					core.chat_send_player(name, ("The NPC could not think "
+						.. "(%s)."):format(tostring(err)))
+					return
+				end
+				-- Execute any tags the LLM chose ([EXPLORE] etc.).
+				reply = apply_action_tags(reply, name, npc_ent)
+				core.chat_send_player(name, ("[%s]: %s")
+					:format(npc_ent.persona.name, reply))
+			end)
+		return true, ("%s ponders your words..."):format(npc_ent.persona.name
+			or "The NPC")
 	end,
 })
 

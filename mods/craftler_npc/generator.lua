@@ -144,6 +144,13 @@ function Generator.build_system_prompt(persona, extra_ctx)
 			.. "you speak with: %s."):format(table.concat(extra_ctx.memories, "; "))
 	end
 
+	-- Live RPG status (level, HP, kills, current behaviour mode).
+	if extra_ctx and type(extra_ctx.stats_summary) == "string"
+			and extra_ctx.stats_summary ~= "" then
+		parts[#parts + 1] = ("Your current condition: %s.")
+			:format(extra_ctx.stats_summary)
+	end
+
 	-- Player reputation & stance with the NPC's faction.
 	if extra_ctx and type(extra_ctx.reps) == "table" and persona.faction_id then
 		local rep = extra_ctx.reps[persona.faction_id]
@@ -163,10 +170,12 @@ function Generator.build_system_prompt(persona, extra_ctx)
 	parts[#parts + 1] = "Keep replies brief: 1-3 sentences."
 	parts[#parts + 1] = "You may optionally append exactly one action tag at the very end "
 		.. "of a reply when appropriate: [REP +5] or [REP -5] to adjust the player's "
-		.. "standing with your faction, [SHARE_LORE] to share a piece of world lore, or "
+		.. "standing with your faction, [SHARE_LORE] to share a piece of world lore, "
 		.. "[RECRUIT] only if the player asks you to team up and their stance toward "
-		.. "you is Friendly or Allied. Use a tag at most once per reply, never otherwise, "
-		.. "and never mention the tags."
+		.. "you is Friendly or Allied, or one movement/goal tag when the moment fits: "
+		.. "[EXPLORE] to set out wandering, [DELVE] to delve with the player, [GUARD] "
+		.. "to hold your ground, or [REST] to catch your breath and recover. Use a tag "
+		.. "at most once per reply, never otherwise, and never mention the tags."
 
 	return table.concat(parts, " ")
 end
