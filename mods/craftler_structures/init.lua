@@ -266,15 +266,40 @@ core.register_chatcommand("spawn_structure", {
 	end,
 })
 
+-- Handcrafted areas available to /spawn_area. Each builder takes
+-- (ctx, pos) and returns the area's meeting-point position.
+local HANDCRAFTED_AREAS = {
+	citadel = {
+		build = Cities.scrapheap_citadel,
+		label = "Scrapheap Citadel",
+		note = "Vex Ironjaw, Dr. Sera Voss, Two-Bit Kael and Commander Marek "
+			.. "have taken up posts inside.",
+	},
+	observatory = {
+		build = Cities.sunken_observatory,
+		label = "Sunken Observatory",
+		note = "Aurelius Vance the Archivist keeps the orrery spire burning; "
+			.. "a wisp and a sentinel patrol the rotunda.",
+	},
+	barrow = {
+		build = Cities.sky_barrow,
+		label = "Sky Barrow",
+		note = "A stone guardian and a runed colossus brood in the crypt "
+			.. "below the portal.",
+	},
+}
+
 core.register_chatcommand("spawn_area", {
 	description = "Spawn a handcrafted city area ~22 blocks in front of you.",
-	params = "[citadel]",
+	params = "[citadel|observatory|barrow]",
 	func = function(name, param)
 		local player = core.get_player_by_name(name)
 		if not player then return false, "No player." end
 		param = (param or ""):lower()
-		if param ~= "" and param ~= "citadel" then
-			return false, "Usage: /spawn_area [citadel]"
+		if param == "" then param = "citadel" end
+		local area = HANDCRAFTED_AREAS[param]
+		if not area then
+			return false, "Usage: /spawn_area [citadel|observatory|barrow]"
 		end
 
 		-- Probe a point ~22 blocks in front of the player.
@@ -292,15 +317,15 @@ core.register_chatcommand("spawn_area", {
 		local ctx = Structures.wrap(vm, vminp, vmaxp, vm:get_data())
 
 		local sy = Structures.surface_y(ctx, tx, tz) or math.floor(p.y)
-		Cities.scrapheap_citadel(ctx, {x = tx, y = sy, z = tz})
+		area.build(ctx, {x = tx, y = sy, z = tz})
 		vm:set_data(ctx.data)
 		vm:write_to_map(true)
 
-		core.log("action", ("/spawn_area: %s built Scrapheap Citadel at %s")
-			:format(name, core.pos_to_string({x = tx, y = sy, z = tz})))
-		return true, ("Scrapheap Citadel raised at (%d, %d) — mind the \13\10%s!")
-			:format(tx, sy, "Vex Ironjaw, Dr. Sera Voss, Two-Bit Kael and "
-				.. "Commander Marek have taken up posts inside.")
+		core.log("action", ("/spawn_area: %s built %s at %s")
+			:format(name, area.label, core.pos_to_string(
+				{x = tx, y = sy, z = tz})))
+		return true, ("%s raised at (%d, %d) — mind the \13\10%s!")
+			:format(area.label, tx, sy, area.note)
 	end,
 })
 

@@ -17,6 +17,31 @@ local ENEMY_DEFS = {
 		xp = 30, hp_max = 25, damage = 4, loot_chance = 4,
 		desc = "Wasteland Raider",
 	},
+	-- Milestone 14 unique hostile mobs ------------------------------------
+	ash_stalker = {
+		xp = 45, hp_min = 28, hp_max = 35, damage = 4, loot_chance = 4,
+		desc = "Ash Stalker",
+		run_velocity = 3.0, walk_velocity = 1.6,
+	},
+	arcane_wisp = {
+		xp = 50, hp_min = 22, hp_max = 28, damage = 4, loot_chance = 4,
+		desc = "Arcane Wisp",
+		visual = "cube",
+		visual_size = {x = 0.55, y = 0.55, z = 0.55},
+		glow = 10,
+		fly = true,
+		run_velocity = 2.6, walk_velocity = 1.8,
+	},
+	clockwork_sentinel = {
+		xp = 75, hp_min = 50, hp_max = 60, damage = 6, loot_chance = 3,
+		desc = "Clockwork Sentinel",
+		visual_size = {x = 1.2, y = 1.3, z = 1.2},
+	},
+	raider_captain = {
+		xp = 90, hp_min = 60, hp_max = 70, damage = 7,
+		loot_chance = 1, -- always drops rolled loot on death
+		desc = "Raider Captain",
+	},
 	-- Named bosses: ranged HP pool and a guaranteed relic-token drop.
 	boss_overseer = {
 		xp = 250, hp_min = 110, hp_max = 130, damage = 8, loot_chance = 2,
@@ -72,6 +97,10 @@ local MOB_TEXTURES = {
 	wasteland_raider = "craftler_wasteland_raider.png",
 	boss_overseer = "craftler_boss_overseer.png",
 	boss_colossus = "craftler_boss_colossus.png",
+	ash_stalker = "craftler_ash_stalker.png",
+	arcane_wisp = "craftler_arcane_wisp.png",
+	clockwork_sentinel = "craftler_clockwork_sentinel.png",
+	raider_captain = "craftler_raider_captain.png",
 }
 
 for key, def in pairs(ENEMY_DEFS) do
@@ -81,15 +110,17 @@ for key, def in pairs(ENEMY_DEFS) do
 		description = def.desc,
 		hp_max = def.hp_max,
 		damage = def.damage,
-		visual = "mesh",
-		mesh = "character.b3d",
+		visual = def.visual or "mesh",
+		mesh = def.mesh or "character.b3d",
 		textures = {MOB_TEXTURES[key]},
-		visual_size = {x = 1.0, y = 1.0},
+		visual_size = def.visual_size or {x = 1.0, y = 1.0},
+		glow = def.glow,
+		fly = def.fly,
 		collisionbox = {-0.3, 0.0, -0.3, 0.3, 1.8, 0.3},
 		makes_footstep_sound = true,
 		view_range = 12,
-		walk_velocity = 1.0,
-		run_velocity = 2.2,
+		walk_velocity = def.walk_velocity or 1.0,
+		run_velocity = def.run_velocity or 2.2,
 		jump_height = 4,
 		reach = 2,
 		knock_back = 1.0,
@@ -104,7 +135,8 @@ for key, def in pairs(ENEMY_DEFS) do
 end
 
 -- ---------------------------------------------------------------------------
--- /spawn_enemy [bot|guardian|raider|overseer|colossus] command
+-- /spawn_enemy [bot|guardian|raider|overseer|colossus|stalker|wisp|
+--               sentinel|captain] command
 -- ---------------------------------------------------------------------------
 
 local SPAWN_ALIASES = {
@@ -113,19 +145,26 @@ local SPAWN_ALIASES = {
 	raider = "craftler_rpg:wasteland_raider",
 	overseer = "craftler_rpg:boss_overseer",
 	colossus = "craftler_rpg:boss_colossus",
+	stalker = "craftler_rpg:ash_stalker",
+	wisp = "craftler_rpg:arcane_wisp",
+	sentinel = "craftler_rpg:clockwork_sentinel",
+	captain = "craftler_rpg:raider_captain",
 }
 
 core.register_chatcommand("spawn_enemy", {
 	description = "Spawn an enemy in front of you "
-		.. "(bot|guardian|raider|overseer|colossus)",
-	params = "<bot|guardian|raider|overseer|colossus>",
+		.. "(bot|guardian|raider|overseer|colossus|stalker|wisp"
+		.. "|sentinel|captain)",
+	params = "<bot|guardian|raider|overseer|colossus"
+		.. "|stalker|wisp|sentinel|captain>",
 	func = function(name, param)
 		local player = core.get_player_by_name(name)
 		if not player then return false, "Player not found." end
 		local mob_name = SPAWN_ALIASES[(param or ""):lower()]
 		if not mob_name then
 			return false,
-				"Usage: /spawn_enemy bot|guardian|raider|overseer|colossus"
+				"Usage: /spawn_enemy bot|guardian|raider|overseer"
+			.. "|colossus|stalker|wisp|sentinel|captain"
 		end
 
 		local pos = player:get_pos()
