@@ -1,26 +1,24 @@
-# Craftler
+# Relicbound
 
-Craftler is a minimal standalone game for [Luanti](https://www.luanti.org/) (formerly Minetest).
+Relicbound is a minimal standalone post-collapse frontier RPG game for
+[Luanti](https://www.luanti.org/) (formerly Minetest).
+
+## One-Click Installers
+
+- **Windows**: double-click [`installer/Play-Relicbound.bat`](installer/Play-Relicbound.bat) — it installs the latest Luanti win64 build and the Relicbound game, then launches it. No Git needed.
+- **macOS (M1 / Apple Silicon)**: run [`installer/Play-Relicbound-Mac.command`](installer/Play-Relicbound-Mac.command) — checks for `/Applications/Luanti.app` (installs via Homebrew `brew install --cask luanti` if missing), installs the game into `~/Library/Application Support/minetest/games/craftler`, and launches Luanti.
+- **Linux**: run [`installer/install-relicbound-linux.sh`](installer/install-relicbound-linux.sh) — installs `org.luanti.luanti` via Flatpak if missing, pulls the latest game into the Flatpak sandbox's games folder, sets the needed flatpak override, and launches.
 
 ## Layout
 
 - `game.conf` — game metadata (requires Luanti 5.8.0+)
-- `mods/craftler_core` — core mechanics: starter node registrations and placeholder content
-
-## Windows 1-Click Play (No Git Needed)
-
-Download [`installer/Play-Craftler.bat`](installer/Play-Craftler.bat) and double-click it. It:
-
-1. Installs the latest Luanti stable win64 release into `%LOCALAPPDATA%\Craftler\luanti` (if missing).
-2. Downloads the latest `main` branch zip into `%LOCALAPPDATA%\Craftler\games\craftler`, replacing any old copy.
-3. Launches `luanti.exe` with the Craftler game selected.
-
-No Git, no manual unzipping — just run the batch file and play.
+- `mods/craftler_core` — core mechanics: starter node registrations, books, co-op tools, and the Sanctuary Auto-Stash Vault
+- `mods/craftler_*` — gameplay mods (RPG, travel, dimensions, homestead, ranch, tycoon, and more)
 
 ## Installation (manual)
 
 Copy or symlink this directory into your Luanti `games/` folder, then create a new world
-with the **Craftler** game selected.
+with the **craftler** game selected.
 
 ## Development
 

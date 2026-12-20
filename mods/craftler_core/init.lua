@@ -694,5 +694,8 @@ core.register_chatcommand("spawn_scribe", {
 -- Books (Explorer's Field Guide / World Chronicle Tome) ----------------------
 dofile(modpath .. "/books.lua")
 
+-- Sanctuary Auto-Stash Vault (per-player detached storage) -------------------
+dofile(modpath .. "/stash.lua")
+
 -- Co-op, Ghost Mode (/ghost), & Adventurer Gravestones ----------------------
 dofile(modpath .. "/coop.lua")

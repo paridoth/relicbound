@@ -116,7 +116,7 @@ end
 -- player is regarded by their faction and remembers past favors/trades.
 function Generator.build_system_prompt(persona, extra_ctx)
 	local parts = {
-		("You are %s, a %s in the world of Craftler.")
+		("You are %s, a %s in the world of Relicbound.")
 			:format(persona.name, persona.role or "villager"),
 		("Personality: you are %s and %s.")
 			:format(persona.traits[1], persona.traits[2]),

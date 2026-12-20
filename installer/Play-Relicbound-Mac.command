@@ -1,0 +1,75 @@
+#!/bin/bash
+# ===========================================================================
+# Play-Relicbound.command — macOS (M1/Apple Silicon) 1-click installer/launcher
+# for Relicbound. Double-click in Finder or run from Terminal.
+#
+# - Ensures Luanti is installed (/Applications/Luanti.app or via Homebrew).
+# - Downloads the latest craftler main.zip into ~/Library/Application Support/
+#   minetest/games/craftler (replacing any old copy).
+# - Launches Luanti with the Relicbound game selected.
+# ===========================================================================
+set -e
+
+GAME_ID="craftler"
+REPO_ZIP_URL="https://github.com/paridoth/craftler/archive/refs/heads/main.zip"
+MINETEST_DIR="$HOME/Library/Application Support/minetest"
+GAMES_DIR="$MINETEST_DIR/games"
+GAME_DIR="$GAMES_DIR/$GAME_ID"
+
+echo "=== Relicbound launcher (macOS) ================================"
+
+# ---------------------------------------------------------------------------
+# 1) Luanti engine — check for the app bundle; install via Homebrew if missing.
+# ---------------------------------------------------------------------------
+LUANTI_APP=""
+if [ -d "/Applications/Luanti.app" ]; then
+	LUANTI_APP="/Applications/Luanti.app"
+elif [ -d "$HOME/Applications/Luanti.app" ]; then
+	LUANTI_APP="$HOME/Applications/Luanti.app"
+else
+	echo "Luanti not found — installing via Homebrew..."
+	if command -v brew >/dev/null 2>&1; then
+		brew install --cask luanti || true
+	else
+		echo ""
+		echo "Homebrew is not installed. Install Luanti manually:"
+		echo "  1) Install Homebrew: https://brew.sh"
+		echo "  2) Then run: brew install --cask luanti"
+		echo "Or download Luanti directly from https://www.luanti.org/"
+		echo ""
+	fi
+	if [ -d "/Applications/Luanti.app" ]; then
+		LUANTI_APP="/Applications/Luanti.app"
+	elif [ -d "$HOME/Applications/Luanti.app" ]; then
+		LUANTI_APP="$HOME/Applications/Luanti.app"
+	fi
+fi
+
+if [ -z "$LUANTI_APP" ]; then
+	echo ""
+	echo "ERROR: Luanti.app not found after install attempt."
+	echo "Get it from https://www.luanti.org/ or run: brew install --cask luanti"
+	read -r -p "Press Enter to close..." _
+	exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# 2) Relicbound game — fetch latest main.zip and replace games/craftler.
+# ---------------------------------------------------------------------------
+echo "Installing latest Relicbound game (main branch)..."
+mkdir -p "$GAMES_DIR"
+TMP_ZIP="$(mktemp /tmp/relicbound_main.XXXXXX.zip)"
+STAGE_DIR="$(mktemp -d /tmp/relicbound_stage.XXXXXX)"
+curl -L --fail -o "$TMP_ZIP" "$REPO_ZIP_URL"
+unzip -q -o "$TMP_ZIP" -d "$STAGE_DIR"
+SRC_DIR="$(find "$STAGE_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+rm -rf "$GAME_DIR"
+mv "$SRC_DIR" "$GAME_DIR"
+rm -rf "$STAGE_DIR" "$TMP_ZIP"
+echo "Game updated at $GAME_DIR"
+
+# ---------------------------------------------------------------------------
+# 3) Launch Luanti with the Relicbound game selected.
+# ---------------------------------------------------------------------------
+echo "Starting Luanti..."
+open "$LUANTI_APP" --args --gameid "$GAME_ID"

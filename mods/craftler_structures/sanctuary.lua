@@ -255,6 +255,12 @@ local function build_estate()
 	set(ctx, -3, sy + 1, -17, "craftler_structures:architect_table")
 	set(ctx, 4, sy + 1, -20, "craftler_structures:frontier_gate")
 
+	-- Milestone 32: the Sanctuary Auto-Stash Vault beside the wardrobe in the
+	-- manor's crafting hall.
+	if core.registered_nodes["craftler_core:stash_vault"] then
+		set(ctx, -8, sy + 1, -6, "craftler_core:stash_vault")
+	end
+
 	local vm = ctx.vm
 	pcall(function()
 		vm:write_to_map(ctx.data)
