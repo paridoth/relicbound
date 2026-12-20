@@ -95,10 +95,11 @@ function craftler_core.get_coop_allies(player_name, radius)
 	return allies
 end
 
---- True if `pos` lies inside the Sanctuary Mansion grounds (radius 18).
+--- True if `pos` lies inside the Sanctuary Estate grounds (radius 28),
+-- covering the entire 43x43 walled estate.
 function craftler_core.is_in_sanctuary(pos)
 	if not pos then return false end
 	local spos = craftler_core.get_sanctuary_pos()
 	if not spos then return false end
-	return vector.distance(pos, spos) <= 18
+	return vector.distance(pos, spos) <= 28
 end
