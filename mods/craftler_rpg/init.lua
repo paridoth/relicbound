@@ -45,9 +45,9 @@ end
 rpg.get_stats = get_stats
 rpg.xp_for_level = xp_for_level
 
----Adds XP to a player, leveling up while xp >= level*100 (granting +3 stat
----points per level) and notifying the player.
-function rpg.add_xp(player_name, amount)
+---Grants XP directly (no co-op broadcast), leveling while xp >= level*100
+---(granting +3 stat points per level) and notifying the player.
+local function grant_xp(player_name, amount)
 	local player = core.get_player_by_name(player_name)
 	if not player then return end
 	local meta = player:get_meta()
@@ -70,6 +70,20 @@ function rpg.add_xp(player_name, amount)
 		core.chat_send_player(player_name,
 			("[RPG] Level up! You are now level %d (+3 stat points)."):format(
 				stats.level))
+	end
+end
+
+---Adds XP to a player; when craftler_core is available, nearby co-op allies
+---also receive a 50% share of the XP.
+function rpg.add_xp(player_name, amount)
+	grant_xp(player_name, amount)
+	if craftler_core and craftler_core.get_coop_allies then
+		local share = math.floor((amount or 0) * 0.5)
+		if share > 0 then
+			for _, ally in ipairs(craftler_core.get_coop_allies(player_name)) do
+				grant_xp(ally:get_player_name(), share)
+			end
+		end
 	end
 end
 
@@ -221,6 +235,39 @@ function rpg.weapon_damage(itemstack, player)
 end
 
 -- ---------------------------------------------------------------------------
+-- Scarce-charge durability (rarity-based)
+-- ---------------------------------------------------------------------------
+
+-- Uses per item before it breaks, by rarity tier.
+local RARITY_USES = {Common = 120, Uncommon = 60, Rare = 32, Legendary = 18}
+local DEFAULT_USES = 80
+
+---Max charges for a rarity name (default 80 for unrolled items).
+function rpg.max_uses_for(rarity)
+	return RARITY_USES[rarity] or DEFAULT_USES
+end
+
+---Consumes one charge from an itemstack: reads the "max_uses" meta (falling
+---back to the rarity default) and applies wear of floor(65535 / max_uses).
+---Returns true when the item just broke.
+function rpg.consume_charge(itemstack)
+	if not itemstack then return false end
+	local meta = itemstack:get_meta()
+	local max_uses = meta:get_int("max_uses")
+	if max_uses < 1 then
+		max_uses = rpg.max_uses_for(meta:get_string("rarity"))
+	end
+	local new_wear = itemstack:add_wear(math.floor(65535 / max_uses))
+	return (new_wear == nil) or new_wear < 0 or new_wear >= 65535
+end
+
+-- Tech weapons that the Overcharge Aura buff empowers.
+local TECH_WEAPONS = {
+	["craftler_rpg:scrap_rifle"] = true,
+	["craftler_rpg:energy_blaster"] = true,
+}
+
+-- ---------------------------------------------------------------------------
 -- Projectile bolt entity
 -- ---------------------------------------------------------------------------
 
@@ -245,6 +292,7 @@ core.register_entity("craftler_rpg:bolt", {
 		local sd = self._staticdata
 		self.owner = (sd and sd.owner) or nil
 		self.dmg = (sd and sd.dmg) or 3
+		self.splash = (sd and sd.splash) or 0
 		self._dir = (sd and sd.dir) or {x = 0, y = 0, z = 1}
 		-- Launch: velocity is applied per-step in on_step.
 		self.vel = true
@@ -271,10 +319,28 @@ core.register_entity("craftler_rpg:bolt", {
 
 			for _, hit in ipairs(core.get_objects_inside_radius(pos, 0.6)) do
 				if hit ~= obj and not hit:is_player() then
-					local hp = hit:get_hp()
-					if hp and hp > 0 then
-						hit:punch(obj, 1.0, {full_punch_interval = 1.0,
-							damage_groups = {fleshy = self.dmg}}, nil)
+					-- Ghosts cannot harm creatures: their bolts fizzle out.
+					local ghost = self.owner and craftler_core
+						and craftler_core.is_ghost(self.owner)
+					if not ghost then
+						local hp = hit:get_hp()
+						if hp and hp > 0 then
+							hit:punch(obj, 1.0, {full_punch_interval = 1.0,
+								damage_groups = {fleshy = self.dmg}}, nil)
+						end
+						-- Arcane Capacitor: lightning splash on impact.
+						if (self.splash or 0) > 0 then
+							for _, victim in ipairs(
+								core.get_objects_inside_radius(pos, 3)) do
+								if victim ~= hit and not victim:is_player()
+										and (victim:get_hp() or 0) > 0 then
+									victim:punch(obj, 1.0,
+										{full_punch_interval = 1.0,
+											damage_groups = {
+												fleshy = self.splash}})
+								end
+							end
+						end
 					end
 					obj:remove()
 					return
@@ -306,17 +372,32 @@ core.register_entity("craftler_rpg:bolt", {
 
 ---Spawn the bolt projectile in front of a player and wear the weapon.
 local function fire_bolt(itemstack, player)
+	if craftler_core and craftler_core.is_ghost(player:get_player_name()) then
+		core.chat_send_player(player:get_player_name(),
+			"[RPG] Ghosts cannot harm creatures!")
+		return itemstack
+	end
 	local pos = player:get_eye_position()
 	local dir = player:get_look_dir()
 	pos = vector.add(pos, vector.multiply(dir, 0.6))
-	core.add_entity(pos, "craftler_rpg:bolt", {
-		owner = player:get_player_name(),
-		dmg = rpg.weapon_damage(itemstack, player),
-		dir = dir,
-	})
-	if itemstack then
-		itemstack:add_wear(25)
+
+	local name = player:get_player_name()
+	local dmg = rpg.weapon_damage(itemstack, player)
+	-- Overcharge Aura: Tech weapons hit +3 harder while buffed.
+	if itemstack and TECH_WEAPONS[itemstack:get_name()]
+			and rpg.is_overcharged and rpg.is_overcharged(name) then
+		dmg = dmg + 3
 	end
+	-- Arcane Capacitor: magic shots splash lightning on impact.
+	local splash = (rpg.get_magic_splash and rpg.get_magic_splash(name)) or 0
+
+	core.add_entity(pos, "craftler_rpg:bolt", {
+		owner = name,
+		dmg = dmg,
+		dir = dir,
+		splash = splash,
+	})
+	rpg.consume_charge(itemstack)
 	return itemstack
 end
 
@@ -376,5 +457,6 @@ dofile(modpath .. "/craft.lua")
 dofile(modpath .. "/skills.lua")
 dofile(modpath .. "/loot.lua")
 dofile(modpath .. "/enemies.lua")
+dofile(modpath .. "/synergy.lua")
 
 core.log("action", "craftler_rpg loaded from " .. modpath)

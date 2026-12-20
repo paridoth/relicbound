@@ -47,6 +47,9 @@ local function cast_skill(key, player)
 	if not skill then return false, "Unknown skill." end
 
 	local name = player:get_player_name()
+	if craftler_core and craftler_core.is_ghost(name) then
+		return false, "Ghosts cannot harm creatures!"
+	end
 	local now = os.clock()
 	cooldowns[name] = cooldowns[name] or {}
 	local until_time = cooldowns[name][key] or 0
@@ -78,8 +81,10 @@ local function cast_skill(key, player)
 		local props = player:get_properties()
 		local max_hp = (props and props.hp_max) or 20
 		player:set_hp(math.min(player:get_hp() + heal, max_hp))
+		-- Arcane Capacitor buff: +4 AoE lightning splash on magic skills.
+		local splash = (rpg.get_magic_splash and rpg.get_magic_splash(name)) or 0
 		hits = damage_mobs_aoe(player, 5, function()
-			return 5 + stats.arcane * 2
+			return 5 + stats.arcane * 2 + splash
 		end)
 	end
 

@@ -136,9 +136,22 @@ function rpg.get_total_armor(player)
 	return total
 end
 
--- Incoming damage is mitigated by up to 60% (3% per armor point).
+-- Incoming damage is mitigated by up to 60% (3% per armor point); hits also
+-- consume one rarity charge of each equipped piece (shattering at zero).
 core.register_on_player_hpchange(function(player, hp_change)
 	if not player or hp_change >= 0 then return end
+	local eqinv = rpg.get_equip_inv(player)
+	for slot, stack in pairs(rpg.get_equipped(player)) do
+		if rpg.consume_charge(stack) then
+			eqinv:set_stack(slot, "")
+			local reg = core.registered_items[stack:get_name()]
+			core.chat_send_player(player:get_player_name(),
+				("[RPG] Your %s shattered!")
+				:format((reg and reg.description) or stack:get_name()))
+		else
+			eqinv:set_stack(slot, stack)
+		end
+	end
 	local total = rpg.get_total_armor(player)
 	if total <= 0 then return end
 	local reduction = math.min(0.6, total * 0.03)

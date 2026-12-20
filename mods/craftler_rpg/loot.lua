@@ -73,6 +73,7 @@ function rpg.roll_loot(tier)
 		local reg = core.registered_items[stack:get_name()]
 		local meta = stack:get_meta()
 		meta:set_string("rarity", rarity.name)
+		meta:set_int("max_uses", (rpg.max_uses_for and rpg.max_uses_for(rarity.name)) or 80)
 		meta:set_int("bonus_armor", bonus)
 		meta:set_string("description",
 			(" [%s] %s (+%d ARM)"):format(rarity.name,
@@ -89,6 +90,7 @@ function rpg.roll_loot(tier)
 
 	local meta = stack:get_meta()
 	meta:set_string("rarity", rarity.name)
+	meta:set_int("max_uses", (rpg.max_uses_for and rpg.max_uses_for(rarity.name)) or 80)
 	meta:set_int("bonus_dmg", bonus)
 	meta:set_string("description",
 		(" [%s] %s (+%d DMG)"):format(rarity.name, base_desc, bonus))
