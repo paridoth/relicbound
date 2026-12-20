@@ -452,6 +452,25 @@ function dims.apply_env(player, dim_id)
 	end
 end
 
+---One-shot violet rift particle burst marking a teleport.
+local function rift_burst(pos)
+	if not pos then return end
+	core.add_particlespawner({
+		amount = 60,
+		time = 1.2,
+		minpos = {x = pos.x - 0.6, y = pos.y, z = pos.z - 0.6},
+		maxpos = {x = pos.x + 0.6, y = pos.y + 2.2, z = pos.z + 0.6},
+		minvel = {x = -1.5, y = 0.5, z = -1.5},
+		maxvel = {x = 1.5, y = 3.5, z = 1.5},
+		mingravity = -2, maxgravity = -0.5,
+		minexptime = 0.6, maxexptime = 1.4,
+		minsize = 3, maxsize = 7,
+		collisiondetection = false,
+		texture = "fx_burst_violet.png",
+		glow = 6,
+	})
+end
+
 ---Teleport a player to a dimension's arrival pad, remembering their previous
 ---position for the /dim overworld return trip.
 function dims.jump_to(name, dim_id)
@@ -463,6 +482,7 @@ function dims.jump_to(name, dim_id)
 		if not pos then return false, "No overworld return point recorded yet." end
 		player:set_pos(pos)
 		dims.apply_env(player, nil)
+		rift_burst(pos)
 		core.chat_send_player(name, "Rift jump: back to the Overworld.")
 		return true
 	end
@@ -477,6 +497,7 @@ function dims.jump_to(name, dim_id)
 	dims.ensure_arrival(dim)
 	player:set_pos(dim.arrival)
 	dims.apply_env(player, dim_id)
+	rift_burst(dim.arrival)
 	core.chat_send_player(name,
 		("Rift jump: %s. A return portal hums nearby.")
 		:format(dim.label))

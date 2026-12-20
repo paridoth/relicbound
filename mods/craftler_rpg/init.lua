@@ -70,6 +70,24 @@ local function grant_xp(player_name, amount)
 		core.chat_send_player(player_name,
 			("[RPG] Level up! You are now level %d (+3 stat points)."):format(
 				stats.level))
+		-- Celebratory golden sparkle burst around the player.
+		local pos = player:get_pos()
+		if pos then
+			core.add_particlespawner({
+				amount = 30,
+				time = 0.6,
+				minpos = {x = pos.x - 0.5, y = pos.y, z = pos.z - 0.5},
+				maxpos = {x = pos.x + 0.5, y = pos.y + 1.6, z = pos.z + 0.5},
+				minvel = {x = -0.8, y = 1.2, z = -0.8},
+				maxvel = {x = 0.8, y = 3.0, z = 0.8},
+				mingravity = -4, maxgravity = -2,
+				minexptime = 0.5, maxexptime = 1.2,
+				minsize = 2, maxsize = 4,
+				collisiondetection = false,
+				texture = "fx_sparkle_gold.png",
+				glow = 5,
+			})
+		end
 	end
 end
 

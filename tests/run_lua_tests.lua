@@ -133,12 +133,16 @@ local function ItemStack(name)
 end
 
 -- Player mock ---------------------------------------------------------------------------
-local players = {}   -- name -> player
-local chat_log = {}  -- captured core.chat_send_player messages
+local players = {}          -- name -> player
+local chat_log = {}         -- captured core.chat_send_player messages
+local particle_bursts = {}  -- captured core.add_particlespawner defs
+local current_mod = "craftler_structures" -- mod whose init.lua is loading
 
 local function make_player(name)
-	local p = {meta = make_meta(), inv_items = {}}
+	local p = {meta = make_meta(), inv_items = {}, pos = {x = 0, y = 1, z = 0}}
 	function p:get_player_name() return name end
+	function p:get_pos() return self.pos end
+	function p:set_pos(pos) self.pos = pos end
 	function p:get_meta() return self.meta end
 	function p:get_inventory()
 		return {
@@ -164,7 +168,7 @@ core = {
 	-- Name-aware so mods that dofile siblings via get_modpath work: the
 	-- structures mod loads generator.lua/cities.lua from its own directory.
 	get_modpath = function(name) return MODS .. "/" .. tostring(name or "") end,
-	get_current_modname = function() return "craftler_structures" end,
+	get_current_modname = function() return current_mod end,
 	get_mapgen_setting = function(name)
 		if name == "seed" then return "12345" end -- fixed seed → deterministic lore
 		return nil
@@ -192,6 +196,15 @@ core = {
 	serialize = ser,
 	deserialize = deser,
 
+	pos_to_string = function(p)
+		return ("%g %g %g"):format(p.x, p.y, p.z)
+	end,
+	parse_pos_string = function(s)
+		local x, y, z = tostring(s):match("([%d%.%-]+) ([%d%.%-]+) ([%d%.%-]+)")
+		if not x then return nil end
+		return {x = tonumber(x), y = tonumber(y), z = tonumber(z)}
+	end,
+
 	ItemStack = ItemStack,
 
 	get_player_by_name = function(name) return players[name] end,
@@ -202,6 +215,7 @@ core = {
 	end,
 
 	chat_send_player = function(name, msg) chat_log[#chat_log + 1] = {name, msg} end,
+	chat_send_all = function(msg) chat_log[#chat_log + 1] = {"*", msg} end,
 
 	settings = {get = function(_, _) return nil end, get_bool = function() return false end},
 	request_http_api = function() return nil end, -- offline: pets use sound fallback
@@ -211,9 +225,32 @@ core = {
 	log = function() end,
 	after = function(_, fn) fn() end,
 	add_entity = function() end,
+	add_item = function() end,
 	add_particle = function() end,
+
+	set_node = function() end,
+	get_node = function() return {name = "air"} end,
+	get_objects_inside_radius = function() return {} end,
+	get_node_timer = function()
+		return {start = function() return true end, stop = function() end,
+			is_active = function() return false end}
+	end,
+	get_detached_inventory = function(_name)
+		return {
+			get_size = function() return 0 end,
+			set_size = function(_, _, size) return true end,
+			get_stack = function() return nil end,
+			set_stack = function() end,
+		}
+	end,
+	-- Records particle-spawner burst defs so tests can assert on them.
+	add_particlespawner = function(def) table.insert(particle_bursts, def) end,
 	swap_node = function() end,
 
+	register_abm = function() end,
+	register_craft = function() end,
+	register_on_player_hpchange = function() end,
+	register_on_leaveplayer = function() end,
 	register_node = function(name, def) core.registered_nodes[name] = def end,
 	register_craftitem = function(name, def) core.registered_items[name] = def end,
 	register_tool = function(name, def) core.registered_items[name] = def end,
@@ -234,7 +271,8 @@ sfinv = {
 	set_player_inventory_formspec = function() end,
 	set_page = function() end,
 }
-mobs = {registered_entities = {}, register_entity = function() end}
+mobs = {registered_entities = {}, register_entity = function() end,
+	register_mob = function() end}
 
 -- ---------------------------------------------------------------------------
 -- Deep equality helper (for determinism checks)
@@ -266,25 +304,12 @@ local Structures = assert(dofile(MODS .. "/craftler_structures/generator.lua"),
 local Cities = assert(dofile(MODS .. "/craftler_structures/cities.lua"),
 	"cities.lua must return the Cities table")
 
--- craftler_rpg/loot.lua expects the craftler_rpg global to exist; provide it with a
--- faithful minimal add_xp (mirrors craftler_rpg/init.lua's meta-based leveling).
-craftler_rpg = {}
-function craftler_rpg.add_xp(player_name, amount)
-	local player = core.get_player_by_name(player_name)
-	if not player then return end
-	local meta = player:get_meta()
-	local level = meta:get_int("level")
-	if level < 1 then level = 1; meta:set_int("level", 1) end
-	local xp = meta:get_int("xp") + math.floor(amount or 0)
-	while xp >= level * 100 do
-		xp = xp - level * 100
-		level = level + 1
-	end
-	meta:set_int("total_xp", meta:get_int("total_xp") + math.floor(amount or 0))
-	meta:set_int("level", level)
-	meta:set_int("xp", xp)
-end
-dofile(MODS .. "/craftler_rpg/loot.lua")
+-- Load the real craftler_rpg mod (init.lua dofiles armor/craft/skills/loot/
+-- enemies/sockets/synergy), so tests exercise the real API — including the
+-- level-up particle burst in grant_xp().
+current_mod = "craftler_rpg"
+dofile(MODS .. "/craftler_rpg/init.lua")
+current_mod = "craftler_structures"
 
 dofile(MODS .. "/craftler_quests/init.lua")
 
@@ -458,7 +483,7 @@ do
 
 	chat_log = {}
 	craftler_quests.on_enemy_killed("hero", quest.target)
-	assert(players["hero"]:get_meta():get_int("total_xp") == 0,
+	assert(players["hero"]:get_meta():get_int("xp") == 0,
 		"quests: no XP before completion")
 	craftler_quests.on_enemy_killed("hero", quest.target)
 
@@ -471,7 +496,14 @@ do
 	local done_data = core.deserialize(players["hero"]:get_meta():get_string("craftler_quests"))
 	assert(done_data.completed == 1 and done_data.list[1].done,
 		"quests: quest marked complete and counted")
-	assert(players["hero"]:get_meta():get_int("total_xp") == quest.xp_reward,
+	-- Oracle: mirror init.lua's leveling (xp_for_level = level * 100).
+	local o_level, o_xp = 1, 0 + quest.xp_reward
+	while o_xp >= o_level * 100 do
+		o_xp = o_xp - o_level * 100
+		o_level = o_level + 1
+	end
+	local hero_meta = players["hero"]:get_meta()
+	assert(hero_meta:get_int("level") == o_level and hero_meta:get_int("xp") == o_xp,
 		"quests: completion awards XP via craftler_rpg.add_xp")
 	assert(craftler_factions.get_rep("hero", faction.id) >= quest.rep_reward,
 		"quests: completion awards faction reputation")
@@ -657,6 +689,116 @@ do
 		"pets: Pet Summon Whistle craftitem registered")
 	assert(core.registered_items["craftler_pets:pet_whistle"].description
 		== "Pet Summon Whistle", "pets: whistle description")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 10: lore world structure — epochs, secrets, faction archetypes
+-- ---------------------------------------------------------------------------
+do
+	local world = craftler_lore.get_world()
+	assert(type(world.epochs) == "table" and #world.epochs == 3,
+		"lore: chronicle has exactly 3 epochs")
+	for _, ep in ipairs(world.epochs) do
+		assert(type(ep.name) == "string" and #ep.name > 0
+			and type(ep.start_year) == "number"
+			and type(ep.end_year) == "number",
+			"lore: epoch has name + year range")
+	end
+	assert(type(world.secrets) == "table" and #world.secrets == 3,
+		"lore: exactly 3 secrets")
+	for _, sec in ipairs(world.secrets) do
+		assert(sec.secret and sec.site and sec.hint,
+			"lore: secret has name, site, and hint fields")
+	end
+	for _, fac in ipairs(world.factions) do
+		assert(type(fac.archetype) == "string" and #fac.archetype > 0,
+			"lore: faction '" .. tostring(fac.id) .. "' has an archetype")
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 11: craftler_factions.simulate_turn shifts a relation + chronicles it
+-- ---------------------------------------------------------------------------
+do
+	-- get_world() hands back a fresh copy per call; give simulate_turn a
+	-- shared table so the appended chronicle event is observable.
+	local real_get_world = craftler_lore.get_world
+	local shared = real_get_world()
+	shared.events = {}
+	craftler_lore.get_world = function() return shared end
+
+	chat_log = {}
+	craftler_factions.simulate_turn()
+	assert(#shared.events == 1,
+		"factions: simulate_turn appends one chronicle event")
+	local ev = shared.events[1]
+	assert(type(ev.date) == "string" and #ev.date > 0
+		and type(ev.title) == "string"
+		and ev.title:find("Diplomacy", 1, true),
+		"chronicle: new event is a dated diplomacy headline")
+
+	local announced = false
+	for _, entry in ipairs(chat_log) do
+		if entry[1] == "*" and entry[2]:find("Diplomacy", 1, true) then
+			announced = true
+		end
+	end
+	assert(announced, "factions: simulate_turn announces the shift in chat")
+
+	local shifted = false
+	for _, state in pairs(craftler_factions.get_relations()) do
+		if state == "War" or state == "Alliance" then shifted = true end
+	end
+	assert(shifted, "factions: simulate_turn shifts a pair off Neutral")
+
+	craftler_lore.get_world = real_get_world
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 12: craftler_rpg.roll_loot(3) — valid rarity + scarce max_uses
+-- ---------------------------------------------------------------------------
+do
+	local EXPECTED_USES = {Common = 120, Uncommon = 60, Rare = 32, Legendary = 18}
+	local seen = {}
+	for _ = 1, 200 do
+		local stack = craftler_rpg.roll_loot(3)
+		assert(stack ~= nil, "loot: tier-3 roll returns an itemstack")
+		local meta = stack:get_meta()
+		local rarity = meta:get_string("rarity")
+		local uses = EXPECTED_USES[rarity]
+		assert(uses ~= nil, "loot: tier-3 roll sets a valid rarity, got "
+			.. tostring(rarity))
+		assert(meta:get_int("max_uses") == uses,
+			"loot: " .. rarity .. " max_uses == " .. uses)
+		seen[rarity] = true
+		if seen.Common and seen.Uncommon and seen.Rare and seen.Legendary then
+			break
+		end
+	end
+	for _, rarity in ipairs({"Common", "Uncommon", "Rare", "Legendary"}) do
+		assert(seen[rarity], "loot: tier-3 rolls eventually yield " .. rarity)
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 13: particle burst FX fire on level-up and teleport
+-- ---------------------------------------------------------------------------
+do
+	local before = #particle_bursts
+	players["bursty"] = make_player("bursty")
+	craftler_rpg.add_xp("bursty", 100) -- exactly one level-up
+	assert(#particle_bursts > before,
+		"rpg: level-up spawns a celebratory particle burst")
+	local gold
+	for i = before + 1, #particle_bursts do
+		if particle_bursts[i].texture == "fx_sparkle_gold.png" then gold = true end
+	end
+	assert(gold, "rpg: level-up burst uses the golden sparkle texture")
+
+	local dim_before = #particle_bursts
+	assert(craftler_dimensions.jump_to("bursty", "backrooms"))
+	assert(#particle_bursts > dim_before,
+		"dimensions: rift teleport spawns a particle burst")
 end
 
 -- ---------------------------------------------------------------------------

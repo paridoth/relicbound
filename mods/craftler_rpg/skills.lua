@@ -41,6 +41,33 @@ local function damage_mobs_aoe(player, radius, dmg_fn)
 	return hits
 end
 
+-- Distinct particle burst look per skill (one-shot colored sparkle puff).
+local BURST_FX = {
+	slam = {texture = "fx_dust_orange.png", spread = 1.0},
+	emp = {texture = "fx_burst_cyan.png", spread = 1.6},
+	nova = {texture = "fx_burst_violet.png", spread = 1.2},
+}
+
+---Spawn a brief, distinct-colored particle burst around the player.
+local function cast_burst(player, key)
+	local fx = BURST_FX[key]
+	local pos = player:get_pos()
+	if not fx or not pos then return end
+	core.add_particlespawner({
+		amount = 36,
+		time = 0.25,
+		minpos = {x = pos.x - 0.4, y = pos.y, z = pos.z - 0.4},
+		maxpos = {x = pos.x + 0.4, y = pos.y + 1.6, z = pos.z + 0.4},
+		minvel = {x = -fx.spread * 2, y = 1.0, z = -fx.spread * 2},
+		maxvel = {x = fx.spread * 2, y = fx.spread * 3, z = fx.spread * 2},
+		minexptime = 0.4, maxexptime = 0.9,
+		minsize = 3, maxsize = 6,
+		collisiondetection = false,
+		texture = fx.texture,
+		glow = 6,
+	})
+end
+
 ---Cast a skill for a player; returns success and a message.
 local function cast_skill(key, player)
 	local skill = SKILLS[key]
@@ -57,6 +84,7 @@ local function cast_skill(key, player)
 		return false, ("On cooldown: %.1fs remaining."):format(until_time - now)
 	end
 	cooldowns[name][key] = now + skill.cd
+	cast_burst(player, key)
 
 	local stats = rpg.get_stats(player)
 	local hits = 0
