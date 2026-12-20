@@ -216,6 +216,9 @@ core = {
 	register_entity = function(name, def) core.registered_entities[name] = def end,
 	register_chatcommand = function() end,
 	register_on_joinplayer = function() end,
+	register_on_newplayer = function() end,
+	register_on_generated = function() end,
+	register_on_player_receive_fields = function() end,
 	register_globalstep = function() end,
 }
 
@@ -557,6 +560,60 @@ do
 			"cities: barrow crypt hall has a brick floor/hall")
 		assert(count_matching(data, "craftler_structures:rune_pillar") == 4,
 			"cities: barrow entrance is flanked by twin rune pillars")
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 8: craftler_dimensions — nodes, portal definition, dimension bands
+-- ---------------------------------------------------------------------------
+dofile(MODS .. "/craftler_dimensions/init.lua")
+do
+	local d = craftler_dimensions
+	assert(type(d) == "table", "dimensions: module exposes a global table")
+	assert(d.dimensions.backrooms.y_base == -10000
+		and d.dimensions.backrooms.y_min == -10025
+		and d.dimensions.backrooms.y_max == -9975,
+		"dimensions: backrooms band at y -10025..-9975")
+	assert(d.dimensions.void.y_base == -15000
+		and d.dimensions.void.gravity == 0.55,
+		"dimensions: void band with low gravity")
+	assert(d.dimensions.chaos.y_base == -20000
+		and d.dimensions.chaos.y_min == -20035
+		and d.dimensions.chaos.y_max == -19965,
+		"dimensions: chaos band at y -20035..-19965")
+
+	local expected = {
+		"craftler_dimensions:liminal_wall",
+		"craftler_dimensions:liminal_carpet",
+		"craftler_dimensions:fluorescent_panel",
+		"craftler_dimensions:void_obsidian",
+		"craftler_dimensions:crystal_lattice",
+		"craftler_dimensions:bismuth",
+		"craftler_dimensions:static_glass",
+		"craftler_dimensions:plasma",
+		"craftler_dimensions:rift_anchor",
+		"craftler_dimensions:portal",
+	}
+	for _, name in ipairs(expected) do
+		assert(core.registered_nodes[name], "dimensions: node registered: " .. name)
+	end
+	local portal = core.registered_nodes["craftler_dimensions:portal"]
+	assert(portal.walkable == false and portal.pointable == false,
+		"portal: non-walkable, non-pointable")
+	assert(portal.light_source == 12 and portal.drawtype == "glasslike"
+		and portal.use_texture_alpha == "blend", "portal: light/drawtype/alpha")
+	local pc = portal.post_effect_color
+	assert(pc and pc.a == 110 and pc.r == 110 and pc.g == 40 and pc.b == 180,
+		"portal: violet post-effect color")
+	assert(core.registered_items["craftler_dimensions:rift_tuner"],
+		"dimensions: rift tuner craftitem registered")
+
+	-- Chaos material picks are deterministic and limited to 2-3 materials.
+	local m1 = d.chaos_materials()
+	local m2 = d.chaos_materials()
+	assert(#m1 >= 2 and #m1 <= 3, "chaos: 2-3 random materials picked")
+	for i, v in ipairs(m1) do
+		assert(v == m2[i], "chaos: material picks are deterministic")
 	end
 end
 
