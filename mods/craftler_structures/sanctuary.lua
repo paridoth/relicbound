@@ -123,6 +123,12 @@ local function build_mansion()
 			set(ctx, i, sy + 5, 12, "craftler_structures:bookshelf")
 		end
 	end
+	-- Clothing Design Wall in the west hall (if craftler_fashion is loaded).
+	local wardrobe = "craftler_structures:bookshelf"
+	if core.registered_nodes["craftler_fashion:wardrobe_wall"] then
+		wardrobe = "craftler_fashion:wardrobe_wall"
+	end
+	set(ctx, -6, sy + 1, 12, wardrobe)
 	-- Forge and Tech Bench in the east wing.
 	set(ctx, 9, sy + 1, -8, "craftler_structures:forge")
 	set(ctx, 7, sy + 1, -8, "craftler_rpg:tech_bench")
