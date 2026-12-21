@@ -6,6 +6,9 @@
 craftler_tycoon = {}
 local tycoon = craftler_tycoon
 
+local modname = core.get_current_modname()
+local modpath = core.get_modpath(modname)
+
 local SCRAP = "craftler_core:scrap"
 local MAX_TIER = 5
 
@@ -185,8 +188,12 @@ function tycoon.tick_extractor(pos)
 	local meta = extractor_meta(pos, node)
 	if not meta then return end
 	local tier = math.max(1, meta:get_int("tier"))
+	-- Tech perk: Overclocked Extractors gives all extractors a 1.5x output.
+	local rate_mult = tycoon.has_tech and tycoon.has_tech("overclocked_extractors")
+		and 1.5 or 1.0
 	meta:set_int("stored_scrap",
-		meta:get_int("stored_scrap") + math.floor(EXTRACTOR_TICK * (TIER_RATE[tier] or 0.02) + math.random()))
+		meta:get_int("stored_scrap") + math.floor(
+			EXTRACTOR_TICK * (TIER_RATE[tier] or 0.02) * rate_mult + math.random()))
 	-- Every 6th tick a higher tier sometimes banks a bonus item.
 	meta:set_int("gen_count", meta:get_int("gen_count") + 1)
 	if meta:get_int("gen_count") % 6 == 0 and tier >= 3 then
@@ -424,3 +431,6 @@ core.register_chatcommand("spawn_obby", {
 
 tycoon.upgrade_cost = upgrade_cost
 tycoon.OBBY_NODES = OBBY_NODES
+
+-- Sanctuary Research Lab & Tech Tree (M46).
+dofile(modpath .. "/research.lua")

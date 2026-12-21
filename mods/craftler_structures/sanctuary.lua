@@ -292,6 +292,12 @@ end
 
 local WING_COST = 6 -- craftler_core:scrap (free in ghost mode)
 
+--- Tech perk: Modular Architecture halves the wing scrap price to 3.
+local function wing_cost()
+	return craftler_tycoon and craftler_tycoon.has_tech
+		and craftler_tycoon.has_tech("modular_wings") and 3 or WING_COST
+end
+
 local WINGS = {
 	{key = "trophy", label = "Trophy & Relic Hall"},
 	{key = "greenhouse", label = "Greenhouse Conservatory"},
@@ -491,8 +497,9 @@ local function charge_wing(name)
 			end
 		end
 	end
-	if scrap < WING_COST then return false end
-	local left = WING_COST
+	local cost = wing_cost()
+	if scrap < cost then return false end
+	local left = cost
 	for _, listname in ipairs({"main", "craft"}) do
 		for i = 1, inv:get_size(listname) do
 			if left <= 0 then break end
@@ -520,7 +527,7 @@ function craftler_core.build_mansion_wing(name, key)
 	local ok = charge_wing(name)
 	if not ok then
 		return false, ("A wing costs %d craftler_core:scrap — bring more scrap!")
-			:format(WING_COST)
+			:format(wing_cost())
 	end
 	-- Snap-build into the estate's flattened grounds with one VoxelManip.
 	local ctx = read_area({x = -32, y = spos.y - 64, z = -32},
@@ -544,7 +551,7 @@ local function mansion_formspec(name)
 	local fs = "formspec_version[4]size[7,6.0]"
 		.. "label[0.4,0.4;Sanctuary Mansion Wing Builder]"
 		.. ("label[0.4,0.85;%s]"):format(core.formspec_escape(
-			free ~= "" and free or ("Each wing costs %d Salvaged Scrap"):format(WING_COST)))
+			free ~= "" and free or ("Each wing costs %d Salvaged Scrap"):format(wing_cost())))
 	local labels = {
 		trophy = "Trophy & Relic Hall",
 		greenhouse = "Greenhouse Conservatory",

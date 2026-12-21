@@ -1056,6 +1056,43 @@ do
 	-- Ranch & Tycoon & Homestead checks
 	assert(core.registered_nodes["craftler_ranch:shrine"], "ranch: shrine registered")
 	assert(core.registered_nodes["craftler_tycoon:extractor"], "tycoon: extractor registered")
+
+	-- M46 Research Lab & Tech Tree checks -------------------------------------
+	assert(core.registered_nodes["craftler_tycoon:research_console"],
+		"tycoon: research_console node registered")
+	assert(type(craftler_tycoon.TECH_TREE) == "table", "tycoon: TECH_TREE defined")
+	local tech_count, branch_set = 0, {}
+	for _, def in pairs(craftler_tycoon.TECH_TREE) do
+		tech_count = tech_count + 1
+		branch_set[def.branch] = true
+	end
+	assert(tech_count == 6, "tycoon: TECH_TREE has exactly 6 technologies")
+	local branch_count = 0
+	for _ in pairs(branch_set) do branch_count = branch_count + 1 end
+	assert(branch_count == 3, "tycoon: TECH_TREE spans 3 branches (Eng/Arcana/Homestead)")
+	assert(craftler_tycoon.TECH_TREE.overclocked_extractors
+		and craftler_tycoon.TECH_TREE.modular_wings
+		and craftler_tycoon.TECH_TREE.aether_tempering
+		and craftler_tycoon.TECH_TREE.rune_resonance
+		and craftler_tycoon.TECH_TREE.hydroponic_beds
+		and craftler_tycoon.TECH_TREE.rancher_nutrition,
+		"tycoon: all six M46 techs present")
+
+	-- research_tech fails without scrap, succeeds with it, rejects duplicates.
+	players["researcher"] = make_player("researcher")
+	local rok, rerr = craftler_tycoon.research_tech(players["researcher"], "overclocked_extractors")
+	assert(not rok and type(rerr) == "string", "tycoon: research fails without scrap")
+	players["researcher"]:get_inventory():add_item("main", "craftler_core:scrap 8")
+	local ok2 = craftler_tycoon.research_tech(players["researcher"], "overclocked_extractors")
+	assert(ok2 == true, "tycoon: research succeeds with 8 scrap in inventory")
+	assert(craftler_tycoon.has_tech("overclocked_extractors"), "tycoon: has_tech true after unlock")
+	assert(not craftler_tycoon.has_tech("modular_wings"), "tycoon: other techs still locked")
+	assert(not players["researcher"]:get_inventory()
+		:contains_item("main", "craftler_core:scrap 8"), "tycoon: scrap consumed by research")
+	local dup_ok = craftler_tycoon.research_tech(players["researcher"], "overclocked_extractors")
+	assert(dup_ok == false, "tycoon: duplicate research rejected")
+	local bad_ok = craftler_tycoon.research_tech(players["researcher"], "no_such_tech")
+	assert(bad_ok == false, "tycoon: unknown tech id rejected")
 	assert(core.registered_items["craftler_homestead:trowel"].on_place ~= nil,
 		"homestead: trowel defines tool on_place for tilling soil")
 	assert(core.registered_nodes["craftler_structures:architect_table"].paramtype == "light",

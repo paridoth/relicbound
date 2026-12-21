@@ -29,7 +29,8 @@ if command -v flatpak >/dev/null 2>&1 && flatpak info org.luanti.luanti >/dev/nu
     trap 'rm -rf "$TMP_WORLD" "$BOOT_LOG"' EXIT
     flatpak run org.luanti.luanti --server --world "$TMP_WORLD" --gameid relicbound --port 30997 >"$BOOT_LOG" 2>&1 &
     LUANTI_PID=$!
-    for _ in $(seq 1 60); do
+    # Cold boots (flatpak + mapgen) can exceed 30s on this host.
+    for _ in $(seq 1 600); do
         if grep -q 'Server for gameid="relicbound" listening' "$BOOT_LOG"; then
             break
         fi
