@@ -2785,6 +2785,103 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST: M52 — Waystone Fast-Travel Network (waystones.lua)
+-- ---------------------------------------------------------------------------
+do
+	-- Node registration & crafting recipe.
+	local wsdef = core.registered_nodes["craftler_structures:waystone"]
+	assert(wsdef, "M52: waystone node registered")
+	assert(wsdef.light_source == 9, "M52: waystone glows (light_source 9)")
+	assert(wsdef.tiles[1] == "craftler_rune_pillar.png",
+		"M52: waystone reuses an existing rune texture")
+	assert(type(wsdef.on_rightclick) == "function"
+		and type(wsdef.after_place_node) == "function"
+		and type(wsdef.after_dig_node) == "function",
+		"M52: waystone wires right-click + place/dig hooks")
+
+	local recipe_ok = false
+	for _, r in ipairs(craft_recipes) do
+		if r.output == "craftler_structures:waystone" then
+			local stones, cores = 0, 0
+			for _, row in ipairs(r.recipe) do
+				for _, item in ipairs(row) do
+					if item == "craftler_core:stone" then stones = stones + 1
+					elseif item == "craftler_structures:glow_core"
+						or item == "craftler_core:glow_core" then
+						cores = cores + 1 end
+				end
+			end
+			if stones == 4 and cores == 1 then recipe_ok = true end
+		end
+	end
+	assert(recipe_ok,
+		"M52: waystone crafted from 4 stone + 1 glow core")
+
+	-- register_waystone / list_waystones / rename.
+	local wpos = {x = 120.4, y = 8.2, z = -60.7}
+	local entry = craftler_structures.register_waystone(wpos)
+	assert(type(entry) == "table" and entry.id == "120,8,-61",
+		"M52: register_waystone returns a {id,name,pos} entry")
+	assert(#craftler_structures.list_waystones() == 1,
+		"M52: list_waystones shows the new waystone")
+
+	-- Re-registering the same position with a label renames it in place.
+	local renamed = craftler_structures.register_waystone(wpos, "Harbor Gate")
+	assert(renamed.name == "Harbor Gate", "M52: rename updates the label")
+	local list = craftler_structures.list_waystones()
+	assert(#list == 1 and list[1].name == "Harbor Gate"
+		and list[1].id == entry.id,
+		"M52: renamed waystone keeps its id and persists via mod storage")
+
+	-- travel_to_waystone moves the player to pos + 1 Y.
+	local trav = make_player("wayfarer")
+	trav.move_to = function(self, p) self:set_pos(p) end
+	local ok, msg = craftler_structures.travel_to_waystone(trav, entry.id)
+	assert(ok == true and type(msg) == "string", "M52: travel succeeds")
+	assert(trav.pos.x == 120 and trav.pos.y == 9 and trav.pos.z == -61,
+		"M52: player teleported to waystone pos + 1 Y")
+
+	-- "sanctuary" destination warps to the Sanctuary Estate.
+	craftler_core.set_sanctuary_pos({x = 0, y = 12, z = 0})
+	trav:set_pos({x = 9000, y = 5, z = 9000})
+	ok = craftler_structures.travel_to_waystone(trav, "sanctuary")
+	assert(ok == true and trav.pos.x == 0 and trav.pos.y == 13
+		and trav.pos.z == 0,
+		"M52: sanctuary travel warps into the Sanctuary Estate")
+
+	-- Unknown destination fails cleanly.
+	local bad_ok, bad_msg = craftler_structures.travel_to_waystone(trav,
+		"no_such_waystone")
+	assert(bad_ok == false and type(bad_msg) == "string",
+		"M52: unknown waystone id returns (false, err)")
+
+	-- remove_waystone unregisters it.
+	craftler_structures.remove_waystone(wpos)
+	assert(#craftler_structures.list_waystones() == 0,
+		"M52: remove_waystone cleans up the entry")
+
+	-- The zero-typing UI opens without error and the fields handler lives.
+	local second = craftler_structures.register_waystone(
+		{x = -40, y = 3, z = 17}, "Outpost Alpha")
+	assert(second and second.name == "Outpost Alpha",
+		"M52: second waystone registers")
+	craftler_structures.open_waystone_ui(wpos, trav)
+	local handler_count = #field_callbacks
+	assert(handler_count > 0, "M52: a receive_fields handler is registered")
+
+	-- Travel button through the formspec fields callback moves the player.
+	trav:set_pos({x = 9000, y = 5, z = 9000})
+	local handled = false
+	for _, cb in ipairs(field_callbacks) do
+		if cb(trav, "craftler_structures:waystone_ui",
+			{["goto_-40_3_17"] = "x"}) then handled = true end
+	end
+	assert(handled, "M52: waystone UI handles a destination button")
+	assert(trav.pos.x == -40 and trav.pos.y == 4 and trav.pos.z == 17,
+		"M52: formspec travel button teleports the player")
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))

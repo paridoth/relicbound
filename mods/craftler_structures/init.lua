@@ -770,3 +770,6 @@ dofile(modpath .. "/hacking.lua")
 -- M48: World Wonders at the Sanctuary Estate (Civ 4) — monumental
 -- snap-build wonders with permanent server-wide co-op buffs.
 dofile(modpath .. "/wonders.lua")
+
+-- M52: Waystone Fast-Travel Network — craftable linked fast-travel nodes.
+dofile(modpath .. "/waystones.lua")
