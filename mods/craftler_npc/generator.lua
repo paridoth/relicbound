@@ -144,6 +144,16 @@ function Generator.build_system_prompt(persona, extra_ctx)
 			.. "you speak with: %s."):format(table.concat(extra_ctx.memories, "; "))
 	end
 
+	-- Shared adventure memories & bond with this player (M51), fed from
+	-- llm.build_relationship_context.
+	if extra_ctx and type(extra_ctx.shared_memories) == "string"
+			and extra_ctx.shared_memories ~= "" then
+		parts[#parts + 1] = ("You have shared adventures with %s — your bond "
+			.. "stands at level %d. Memories you treasure: %s.")
+			:format(extra_ctx.player_name or "your companion",
+				tonumber(extra_ctx.bond) or 0, extra_ctx.shared_memories)
+	end
+
 	-- Live RPG status (level, HP, kills, current behaviour mode).
 	if extra_ctx and type(extra_ctx.stats_summary) == "string"
 			and extra_ctx.stats_summary ~= "" then

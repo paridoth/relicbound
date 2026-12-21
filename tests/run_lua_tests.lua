@@ -1311,6 +1311,133 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST 15c (M51): Companion AI Tactics & NPC Relationships
+-- ---------------------------------------------------------------------------
+do
+	-- TACTICS catalogue with readable labels.
+	assert(type(craftler_npc.TACTICS) == "table" and #craftler_npc.TACTICS == 4,
+		"npc: TACTICS lists exactly four tactics")
+	local tactic_set = {}
+	for _, t in ipairs(craftler_npc.TACTICS) do tactic_set[t] = true end
+	for _, want in ipairs({"aggressive", "defensive", "follow_close", "stay"}) do
+		assert(tactic_set[want], "npc: TACTICS contains '" .. want .. "'")
+	end
+	assert(craftler_npc.TACTIC_LABELS.aggressive == "Aggressive"
+		and craftler_npc.TACTIC_LABELS.defensive == "Defensive"
+		and craftler_npc.TACTIC_LABELS.follow_close == "Follow Close"
+		and craftler_npc.TACTIC_LABELS.stay == "Stay",
+		"npc: TACTIC_LABELS exposes readable labels")
+
+	-- Mock object for the villager entity (same shape as TEST 15).
+	local last_vel = {x = 0, y = 0, z = 0}
+	local npc_obj = {
+		get_pos = function() return {x = 0, y = 1, z = 0} end,
+		get_velocity = function() return last_vel end,
+		set_velocity = function(_, v) last_vel = v end,
+		set_yaw = function() end,
+		set_properties = function() end,
+		set_acceleration = function() end,
+		set_animation = function() end,
+		set_hp = function() end,
+	}
+	local npc_def = core.registered_entities["craftler_npc:villager"]
+	assert(npc_def, "npc: villager entity registered")
+	local npc_self = {object = npc_obj, on_rightclick = npc_def.on_rightclick}
+	npc_def.on_activate(npc_self, "")
+
+	-- set_tactic / get_tactic validation.
+	assert(craftler_npc.get_tactic(npc_self) == "defensive",
+		"npc: tactic defaults to defensive")
+	for _, t in ipairs(craftler_npc.TACTICS) do
+		assert(craftler_npc.set_tactic(npc_self, t) == true,
+			"npc: set_tactic accepts '" .. t .. "'")
+		assert(craftler_npc.get_tactic(npc_self) == t,
+			"npc: get_tactic returns '" .. t .. "'")
+	end
+	assert(craftler_npc.set_tactic(npc_self, "yeet_hard") == false,
+		"npc: invalid tactic rejected by set_tactic")
+	assert(craftler_npc.get_tactic(npc_self) ~= "yeet_hard",
+		"npc: rejected tactic never stored")
+
+	-- Stay holds position (no wandering, no chase).
+	craftler_npc.set_tactic(npc_self, "stay")
+	last_vel = {x = 0, y = 0, z = 0}
+	npc_def.on_step(npc_self, 0.2)
+	local horiz_speed = math.sqrt((last_vel.x or 0)^2 + (last_vel.z or 0)^2)
+	assert(horiz_speed == 0,
+		"npc: Stay tactic pins the NPC in place (speed=" .. horiz_speed .. ")")
+
+	-- Shared memories cap at 8 and grow the bond each time.
+	for i = 1, 10 do
+		assert(craftler_npc.record_shared_memory(npc_self, "Aria",
+			("Fought beside Aria against a mobs_monster:skeleton #%d"):format(i))
+			== true, "npc: record_shared_memory succeeds")
+	end
+	assert(#npc_self._shared_memories == 8,
+		"npc: shared memories cap at the last 8 entries (got "
+			.. #npc_self._shared_memories .. ")")
+	assert(npc_self._shared_memories[1]:find("#3", 1, true)
+		and npc_self._shared_memories[#npc_self._shared_memories]
+			:find("#10", 1, true),
+		"npc: oldest memories trimmed first")
+	assert(npc_self._bond == 10, "npc: each shared memory increments _bond")
+
+	-- Tactics & memories persist through staticdata round-trips.
+	craftler_npc.set_tactic(npc_self, "aggressive")
+	local sd = npc_def.get_staticdata(npc_self)
+	local restored = {object = npc_obj, on_rightclick = npc_def.on_rightclick}
+	npc_def.on_activate(restored, sd)
+	assert(craftler_npc.get_tactic(restored) == "aggressive",
+		"npc: tactic survives save/load")
+	assert(#restored._shared_memories == 8 and restored._bond == 10,
+		"npc: shared memories & bond survive save/load")
+
+	-- One-click Tactics buttons in the dialogue formspec.
+	players["commander"] = make_player("commander")
+	craftler_npc_show_dialog("commander", npc_self)
+	for _, cb in ipairs(field_callbacks) do
+		cb(players["commander"], "craftler_npc:chat", {tactic_stay = "Stay"})
+	end
+	assert(craftler_npc.get_tactic(npc_self) == "stay",
+		"npc: Tactics 'Stay' button switches tactic in one click")
+	for _, cb in ipairs(field_callbacks) do
+		cb(players["commander"], "craftler_npc:chat", {tactic_follow_close = "Follow Close"})
+	end
+	assert(craftler_npc.get_tactic(npc_self) == "follow_close",
+		"npc: Tactics 'Follow Close' button switches tactic in one click")
+	for _, cb in ipairs(field_callbacks) do
+		cb(players["commander"], "craftler_npc:chat", {tactic_aggressive = "Aggressive"})
+	end
+	assert(craftler_npc.get_tactic(npc_self) == "aggressive",
+		"npc: Tactics 'Aggressive' button switches tactic in one click")
+
+	-- llm.lua prompt builder includes recorded shared memories + bond.
+	assert(type(craftler_npc.llm) == "table"
+		and type(craftler_npc.llm.build_relationship_context) == "function",
+		"npc: llm.lua exposes build_relationship_context")
+	local clean_ent = {object = npc_obj}
+	npc_def.on_activate(clean_ent, "")
+	assert(craftler_npc.llm.build_relationship_context(clean_ent) == nil,
+		"llm: no relationship context before any shared memories")
+	craftler_npc.record_shared_memory(clean_ent, "Aria",
+		"Fought beside Aria against a mobs_monster:zombie")
+	local rel = craftler_npc.llm.build_relationship_context(clean_ent)
+	assert(type(rel) == "table" and type(rel.shared_memories) == "string"
+		and rel.shared_memories:find("Fought beside Aria", 1, true)
+		and rel.bond == 1,
+		"llm: relationship context carries shared memories & bond")
+	local prompt = Generator.build_system_prompt(clean_ent.persona, {
+		player_name = "Aria",
+		shared_memories = rel.shared_memories,
+		bond = rel.bond,
+	})
+	assert(prompt:find("Fought beside Aria", 1, true),
+		"llm: system prompt includes recorded shared memories")
+	assert(prompt:find("bond", 1) and prompt:find("level 1", 1),
+		"llm: system prompt surfaces the bond level")
+end
+
+-- ---------------------------------------------------------------------------
 -- TEST 15 (M36): Recall Stone & Town Portal Scrolls
 -- ---------------------------------------------------------------------------
 do

@@ -28,8 +28,79 @@ local llm_client = LLM.new(http_api, {
 
 craftler_npc = {
 	llm_client = llm_client,
+	llm = LLM,
 	http_api = http_api,
 }
+
+-- M51: Companion AI tactics & NPC relationships (NWN/DF-style).
+
+craftler_npc.TACTICS = {"aggressive", "defensive", "follow_close", "stay"}
+craftler_npc.TACTIC_LABELS = {
+	aggressive = "Aggressive",
+	defensive = "Defensive",
+	follow_close = "Follow Close",
+	stay = "Stay",
+}
+
+-- Hostile detection/engagement radius per tactic (blocks).
+local TACTIC_ENGAGE_RANGE = {
+	aggressive = 14,
+	defensive = 7,
+	follow_close = 10,
+	stay = 3,
+}
+
+local SHARED_MEMORY_CAP = 8
+
+-- Resolve an ObjectRef or a luaentity-style table to its entity table.
+local function resolve_ent(ent_or_obj)
+	if type(ent_or_obj) ~= "table" then return nil end
+	if ent_or_obj.persona or ent_or_obj.on_step then return ent_or_obj end
+	if type(ent_or_obj.get_luaentity) == "function" then
+		local ok, e = pcall(ent_or_obj.get_luaentity)
+		if ok and type(e) == "table" then return e end
+	end
+	return nil
+end
+
+---Switch a companion's tactic. Returns true on success.
+function craftler_npc.set_tactic(npc_ent, tactic)
+	local ent = resolve_ent(npc_ent)
+	if not ent or type(tactic) ~= "string" then return false end
+	for _, t in ipairs(craftler_npc.TACTICS) do
+		if t == tactic then
+			ent._tactic = tactic
+			return true
+		end
+	end
+	return false
+end
+
+---Current tactic of a companion (defaults to "defensive").
+function craftler_npc.get_tactic(npc_ent)
+	local ent = resolve_ent(npc_ent)
+	local t = ent and ent._tactic or nil
+	if type(t) == "string" then
+		for _, v in ipairs(craftler_npc.TACTICS) do
+			if v == t then return t end
+		end
+	end
+	return "defensive"
+end
+
+---Record a shared adventure memory with a player (caps at the last 8
+-- entries and grows the NPC's bond with them by 1).
+function craftler_npc.record_shared_memory(npc_ent, player_name, summary)
+	local ent = resolve_ent(npc_ent)
+	if not ent or type(summary) ~= "string" or summary == "" then return false end
+	if type(ent._shared_memories) ~= "table" then ent._shared_memories = {} end
+	table.insert(ent._shared_memories, summary)
+	while #ent._shared_memories > SHARED_MEMORY_CAP do
+		table.remove(ent._shared_memories, 1)
+	end
+	ent._bond = (ent._bond or 0) + 1
+	return true
+end
 
 -- M49: wandering trade caravans & escort events (adds CARAVAN_STOCK,
 -- caravan entities, and the spawn/buy/escort API on craftler_npc).
@@ -151,6 +222,19 @@ local function target_alive(ref)
 	return ok and type(hp) == "number" and hp > 0
 end
 
+-- Nearest player within radius (for shared combat memories).
+local function find_nearby_player(pos, radius)
+	local best, best_d
+	for _, o in ipairs(core.get_objects_inside_radius(
+			pos or {x = 0, y = 0, z = 0}, radius or 15)) do
+		if o:is_player() then
+			local d = vector.distance(pos, o:get_pos())
+			if not best_d or d < best_d then best, best_d = o, d end
+		end
+	end
+	return best
+end
+
 -- Nearest living hostile mob (craftler_rpg:* / mobs_monster:*) within range.
 local function find_hostile(pos, self_obj, radius)
 	local best, best_dist
@@ -208,12 +292,27 @@ local function npc_combat_step(self, dtime)
 		npc_on_kill(self)
 	end
 
+	local tactic = craftler_npc.get_tactic(self)
 	local target = self._combat_target
 	if not target_alive(target) then
-		target = find_hostile(obj:get_pos(), obj, 10)
+		target = find_hostile(obj:get_pos(), obj,
+			TACTIC_ENGAGE_RANGE[tactic] or 10)
 		self._combat_target = target
 	end
 	if not target then return false end
+
+	-- Shared combat memory: remember fighting a player's side, once per foe.
+	if target ~= self._last_mem_target then
+		self._last_mem_target = target
+		local mate = find_nearby_player(obj:get_pos(), 15)
+		if mate then
+			craftler_npc.record_shared_memory(self,
+				mate:get_player_name(),
+				("Fought beside %s against a %s")
+					:format(mate:get_player_name(),
+						tostring(target:get_name())))
+		end
+	end
 
 	-- Close in on the target and punch it every ~1.1 seconds.
 	local tpos = target:get_pos()
@@ -225,13 +324,17 @@ local function npc_combat_step(self, dtime)
 	local delta = vector.subtract(tpos, opos)
 	delta.y = 0
 	local dist = math.sqrt(delta.x * delta.x + delta.z * delta.z)
-	if dist > 1.6 then
+	if dist > 1.6 and tactic ~= "stay" then
 		local dir = vector.normalize({x = delta.x, y = 0, z = delta.z})
 		obj:set_yaw(math.atan2(dir.x, dir.z))
 		local vel = obj:get_velocity() or {x = 0, y = 0, z = 0}
 		obj:set_velocity({x = dir.x * WALK_SPEED, y = vel.y,
 			z = dir.z * WALK_SPEED})
 		set_anim(self, "walk")
+	elseif dist > 1.6 then
+		-- Stay tactic: hold ground, just face the hostile.
+		local dir = vector.normalize({x = delta.x, y = 0, z = delta.z})
+		obj:set_yaw(math.atan2(dir.x, dir.z))
 	elseif dist > 2.6 then
 		-- In melee range but still backing off? just face the target.
 		local dir = vector.normalize({x = delta.x, y = 0, z = delta.z})
@@ -354,6 +457,19 @@ core.register_entity("craftler_npc:villager", {
 		else
 			self.following = nil
 		end
+		-- M51: tactics, shared memories & bond persist with the NPC.
+		self._shared_memories = (type(data) == "table"
+			and type(data.shared_memories) == "table")
+			and data.shared_memories or {}
+		while #self._shared_memories > SHARED_MEMORY_CAP do
+			table.remove(self._shared_memories, 1)
+		end
+		self._bond = (type(data) == "table" and tonumber(data.bond)) or 0
+		if type(data) == "table" and data.tactic then
+			craftler_npc.set_tactic(self, data.tactic)
+		else
+			self._tactic = nil
+		end
 		local p = self.persona
 		local scale = tonumber(p.scale) or 1
 		if scale < 0.5 or scale > 2 then scale = 1 end
@@ -376,7 +492,9 @@ core.register_entity("craftler_npc:villager", {
 	get_staticdata = function(self)
 		return core.serialize({persona = self.persona, history = self.history,
 			memory = self.memory, following = self.following,
-			guard_pos = self.guard_pos, mode = self.mode, stats = self.stats})
+			guard_pos = self.guard_pos, mode = self.mode, stats = self.stats,
+		tactic = craftler_npc.get_tactic(self),
+		shared_memories = self._shared_memories, bond = self._bond})
 	end,
 
 	-- Wander/idle state machine -------------------------------------------------
@@ -467,13 +585,24 @@ core.register_entity("craftler_npc:villager", {
 			self.mode = "guard"
 		end
 
-		-- Follow behavior: walk toward the followed player when they get away.
-	if self.following and self.following ~= "" then
+		-- Stay tactic: hold position — no wandering, chasing or following.
+	if craftler_npc.get_tactic(self) == "stay" then
+		obj:set_velocity({x = 0, y = vel_now.y, z = 0})
+		set_anim(self, "idle")
+		return
+	end
+
+	-- Follow behavior: walk toward the followed player when they get away.
+if self.following and self.following ~= "" then
 		local follower = core.get_player_by_name(self.following)
 		if follower then
 			local fvel = obj:get_velocity() or {x = 0, y = 0, z = 0}
+			-- Follow Close keeps a tight ~2.5 block gap around the player.
+			local tight = craftler_npc.get_tactic(self) == "follow_close"
+			local chase_gap = tight and 3 or 4
+			local stop_gap = tight and 2.5 or 3
 			local to_player = vector.distance(obj:get_pos(), follower:get_pos())
-			if to_player > 4 then
+			if to_player > chase_gap then
 				local delta = vector.subtract(follower:get_pos(), obj:get_pos())
 				local dir = vector.normalize({x = delta.x, y = 0, z = delta.z})
 				obj:set_yaw(math.atan2(dir.x, dir.z))
@@ -483,7 +612,7 @@ core.register_entity("craftler_npc:villager", {
 					z = dir.z * WALK_SPEED,
 				})
 				set_anim(self, "walk")
-			elseif to_player <= 3 then
+			elseif to_player <= stop_gap then
 				obj:set_velocity({x = 0, y = fvel.y, z = 0})
 				set_anim(self, "idle")
 			end
@@ -578,7 +707,7 @@ local function dialog_formspec(self, status_text)
 	local p = self.persona
 	local esc = core.formspec_escape
 	local lines = {
-		"size[11,9.6]",
+		"size[11,10.9]",
 		("label[0.3,0.1;%s — %s]"):format(esc(p.name), esc(p.role)),
 		("textarea[0.5,0.8;7.6,5.4;;Dialogue;%s]"):format(esc(format_dialog_log(self.history))),
 		"field_close_on_enter[msg;false]",
@@ -593,8 +722,14 @@ local function dialog_formspec(self, status_text)
 		"button[5.7,7.7;2.5,0.9;guard;Guard]",
 		"button[8.3,7.7;2.5,0.9;rest;Rest]",
 	}
+	-- M51: one-click companion tactic toggles (NWN-style party commands).
+	lines[#lines + 1] = "label[0.5,8.65;Tactics:]"
+	lines[#lines + 1] = "button[0.5,8.95;2.5,0.9;tactic_aggressive;Aggressive]"
+	lines[#lines + 1] = "button[3.1,8.95;2.5,0.9;tactic_defensive;Defensive]"
+	lines[#lines + 1] = "button[5.7,8.95;2.5,0.9;tactic_follow_close;Follow Close]"
+	lines[#lines + 1] = "button[8.3,8.95;2.5,0.9;tactic_stay;Stay]"
 	if status_text and status_text ~= "" then
-		lines[#lines + 1] = ("label[0.3,8.7;%s]"):format(esc(status_text))
+		lines[#lines + 1] = ("label[0.3,9.95;%s]"):format(esc(status_text))
 	end
 	return table.concat(lines, "\n")
 end
@@ -705,6 +840,13 @@ local function build_extra_ctx(player_name, self)
 			s.level or 1, math.floor(s.hp or 0), s.max_hp or 1,
 			s.kills or 0, self.mode or "idle")
 	end
+	-- M51: shared adventure memories & bond with this player (llm.lua builds it).
+	local rel = LLM.build_relationship_context(self)
+	if rel then
+		ctx.shared_memories = rel.shared_memories
+		ctx.bond = rel.bond
+		if not ctx.player_name then ctx.player_name = player_name end
+	end
 	if next(ctx) == nil then return nil end
 	return ctx
 end
@@ -749,6 +891,21 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 	if fields.trade then
 		Trade.show(name, pending.entity)
 		return
+	end
+	-- One-click companion tactic buttons (M51).
+	local TACTIC_BUTTONS = {
+		tactic_aggressive = "aggressive",
+		tactic_defensive = "defensive",
+		tactic_follow_close = "follow_close",
+		tactic_stay = "stay",
+	}
+	for field_name, tactic in pairs(TACTIC_BUTTONS) do
+		if fields[field_name] then
+			craftler_npc.set_tactic(pending.entity, tactic)
+			craftler_npc_show_dialog(name, pending.entity,
+				"Tactics set: " .. craftler_npc.TACTIC_LABELS[tactic])
+			return
+		end
 	end
 	if fields.mic then
 		if not voice_enabled or not http_api then

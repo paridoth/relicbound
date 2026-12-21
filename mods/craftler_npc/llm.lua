@@ -81,4 +81,18 @@ function LLM.new(http_api, config)
 	return inst
 end
 
+---M51: Build the relationship context fragment for the NPC's LLM system
+-- prompt from the shared combat memories recorded on the entity.
+-- Returns nil when nothing has been shared yet, otherwise a table:
+-- {shared_memories = "mem1; mem2; ...", bond = <number>}.
+function LLM.build_relationship_context(npc_ent)
+	if type(npc_ent) ~= "table" then return nil end
+	local mems = npc_ent._shared_memories
+	if type(mems) ~= "table" or #mems == 0 then return nil end
+	return {
+		shared_memories = table.concat(mems, "; "),
+		bond = tonumber(npc_ent._bond) or 0,
+	}
+end
+
 return LLM
