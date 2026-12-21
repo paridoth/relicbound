@@ -55,20 +55,16 @@ def speak_text(text: str) -> None:
         subprocess.Popen(["spd-say", clean], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def record_wav(seconds: float, out_path: str) -> None:
-    """Record mono 16kHz PCM WAV using sounddevice (cross-platform)."""
+def record_audio(seconds: float):
+    """Record mono 16kHz float32 audio directly in memory using sounddevice."""
     import sounddevice as sd
     import numpy as np
 
     samplerate = 16000
     frames = int(max(1.0, min(15.0, seconds)) * samplerate)
-    audio = sd.rec(frames, samplerate=samplerate, channels=1, dtype="int16")
+    audio = sd.rec(frames, samplerate=samplerate, channels=1, dtype="float32")
     sd.wait()
-    with wave.open(out_path, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(samplerate)
-        wf.writeframes(np.asarray(audio, dtype=np.int16).tobytes())
+    return np.squeeze(audio)
 
 
 class VoiceHandler(http.server.BaseHTTPRequestHandler):
@@ -105,21 +101,14 @@ class VoiceHandler(http.server.BaseHTTPRequestHandler):
 
         if self.path == "/listen":
             seconds = float(data.get("seconds", 4))
-            tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
-            tmp.close()
             try:
-                record_wav(seconds, tmp.name)
+                audio = record_audio(seconds)
                 model = get_whisper()
-                segments, _ = model.transcribe(tmp.name, vad_filter=True)
+                segments, _ = model.transcribe(audio, vad_filter=True)
                 text = " ".join(seg.text.strip() for seg in segments).strip()
                 self._send_json(200, {"ok": bool(text), "text": text})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error": f"STT failed: {exc}"})
-            finally:
-                try:
-                    os.unlink(tmp.name)
-                except OSError:
-                    pass
             return
 
         self._send_json(404, {"ok": False, "error": "Not found"})
