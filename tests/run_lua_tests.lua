@@ -1114,6 +1114,134 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST 16 (M37): Diablo prefix/suffix affixes + legendary provenance
+-- ---------------------------------------------------------------------------
+do
+	-- Affix tables exposed on the rpg API with the expected names.
+	assert(type(craftler_rpg.AFFIX_PREFIXES) == "table"
+		and #craftler_rpg.AFFIX_PREFIXES >= 5,
+		"rpg: exposes a table of >= 5 affix prefixes")
+	local PREFIX_NAMES = {
+		Voltaic = true, Vampiric = true, Overclocked = true,
+		Runeforged = true, Aetherial = true,
+	}
+	local seen_prefixes = {}
+	for _, affix in ipairs(craftler_rpg.AFFIX_PREFIXES) do
+		assert(PREFIX_NAMES[affix.name],
+			"rpg: prefix table has expected entry '" .. tostring(affix.name) .. "'")
+		seen_prefixes[affix.name] = affix
+	end
+	for name in pairs(PREFIX_NAMES) do
+		assert(seen_prefixes[name], "rpg: prefix '" .. name .. "' defined")
+	end
+	assert(type(craftler_rpg.AFFIX_SUFFIXES) == "table"
+		and #craftler_rpg.AFFIX_SUFFIXES >= 5,
+		"rpg: exposes a table of >= 5 affix suffixes")
+	local SUFFIX_NAMES = {
+		["of Leeching"] = true, ["of the Titan"] = true,
+		["of Haste"] = true, ["of Warding"] = true, ["of Endurance"] = true,
+	}
+	local seen_suffixes = {}
+	for _, affix in ipairs(craftler_rpg.AFFIX_SUFFIXES) do
+		assert(SUFFIX_NAMES[affix.name],
+			"rpg: suffix table has expected entry '" .. tostring(affix.name) .. "'")
+		seen_suffixes[affix.name] = affix
+	end
+	for name in pairs(SUFFIX_NAMES) do
+		assert(seen_suffixes[name], "rpg: suffix '" .. name .. "' defined")
+	end
+
+	-- Roll tier-3 loot until we have one Rare, one Legendary weapon and one
+	-- Legendary armor piece; verify affix/provenance metadata.
+	math.randomseed(4711037)
+	local rare, legend_w
+	for _ = 1, 2000 do
+		local stack = craftler_rpg.roll_loot(3)
+		assert(stack ~= nil, "loot: affix roll returns an itemstack")
+		local meta = stack:get_meta()
+		local rarity = meta:get_string("rarity")
+		if rarity == "Rare" and not rare then
+			rare = {stack = stack, meta = meta}
+		elseif rarity == "Legendary" and not legend_w then
+			legend_w = {stack = stack, meta = meta}
+		end
+		if rare and legend_w then break end
+	end
+
+	local function check_affixed(entry, expect_rarity)
+		local meta = entry.meta
+		assert(meta:get_string("affix_prefix") ~= "",
+			"rpg: " .. expect_rarity .. " roll carries affix_prefix meta")
+		assert(meta:get_string("affix_suffix") ~= "",
+			"rpg: " .. expect_rarity .. " roll carries affix_suffix meta")
+		local desc = meta:get_string("description")
+		assert(desc:find("^%[" .. expect_rarity .. "%] ", 1),
+			"rpg: description starts with '[" .. expect_rarity .. "]': " .. desc)
+		assert(desc:find(meta:get_string("affix_prefix"), 1, true),
+			"rpg: description embeds the rolled prefix")
+		assert(desc:find(meta:get_string("affix_suffix"), 1, true),
+			"rpg: description embeds the rolled suffix")
+		assert(desc:find("charges%)", 1),
+			"rpg: description ends with charges summary")
+		-- rarity max_uses stays canonical (TEST 12 compatible).
+		local EXPECTED_USES = {Common = 120, Uncommon = 60, Rare = 32, Legendary = 18}
+		assert(meta:get_int("max_uses") == EXPECTED_USES[expect_rarity],
+			"rpg: " .. expect_rarity .. " max_uses meta unchanged by affixes")
+	end
+
+	check_affixed(rare, "Rare")
+	check_affixed(legend_w, "Legendary")
+
+	-- Legendary provenance: non-empty DF-style lore line, appended as the
+	-- second line of the description.
+	local prov = legend_w.meta:get_string("provenance")
+	assert(prov ~= "" and #prov > 0,
+		"rpg: legendary roll carries non-empty provenance meta")
+	assert(prov:find("Forged by", 1, true),
+		"rpg: provenance names a forge master ('Forged by ...')")
+	local desc2 = select(2,
+		legend_w.meta:get_string("description"):match("([^\n]+)\n(.+)"))
+	assert(desc2 == prov,
+		"rpg: provenance appended as the second description line")
+
+	-- Overclocked / Endurance affixes grant extra charges via bonus_max_uses,
+	-- honored by consume_charge.
+	local function affix_by_name(list, name)
+		for _, a in ipairs(list) do if a.name == name then return a end end
+	end
+	assert(affix_by_name(craftler_rpg.AFFIX_PREFIXES, "Overclocked").uses == 10,
+		"rpg: Overclocked prefix grants +10 max uses")
+	assert(affix_by_name(craftler_rpg.AFFIX_SUFFIXES, "of Endurance").uses == 15,
+		"rpg: of Endurance suffix grants +15 max uses")
+	local blade = ItemStack("craftler_rpg:rune_blade")
+	local bmeta = blade:get_meta()
+	bmeta:set_string("rarity", "Rare")
+	bmeta:set_int("max_uses", 32)
+	bmeta:set_int("bonus_max_uses", 10)
+	-- wear step for 42 charges vs 32: the affix must stretch durability.
+	local broke_plain = ItemStack("craftler_rpg:rune_blade")
+	broke_plain:get_meta():set_string("rarity", "Rare")
+	broke_plain:get_meta():set_int("max_uses", 32)
+	-- A plain Rare blade (32 charges) shatters at hit 33; the Overclocked
+	-- variant (32 + 10 = 42 charges) lasts ~10 hits longer. Track FIRST
+	-- break only — the mock resets wear once an item empties.
+	local broke_plain_at, broke_affixed_at
+	for i = 1, 80 do
+		if not broke_plain_at and craftler_rpg.consume_charge(broke_plain) then
+			broke_plain_at = i
+		end
+		if not broke_affixed_at and craftler_rpg.consume_charge(blade) then
+			broke_affixed_at = i
+		end
+	end
+	assert(broke_plain_at ~= nil and broke_plain_at <= 34,
+		"rpg: plain Rare blade shatters within its 32-charge budget")
+	assert(broke_affixed_at ~= nil
+		and broke_affixed_at >= broke_plain_at + 8,
+		"rpg: Overclocked affix (+10 uses) stretches durability ~10 hits")
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))

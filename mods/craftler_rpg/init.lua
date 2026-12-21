@@ -290,6 +290,9 @@ function rpg.consume_charge(itemstack)
 	if max_uses < 1 then
 		max_uses = rpg.max_uses_for(meta:get_string("rarity"))
 	end
+	-- Affix bonus charges (e.g. "Overclocked" +10 / "of Endurance" +15):
+	-- stored separately so the rarity's base max_uses stays canonical.
+	max_uses = max_uses + meta:get_int("bonus_max_uses")
 	local step = math.max(1, math.floor(65535 / max_uses))
 	if itemstack.add_wear then
 		itemstack:add_wear(step)

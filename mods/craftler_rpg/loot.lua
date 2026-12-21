@@ -45,6 +45,33 @@ local CRATE_WEIGHTS = {
 	{15, 35, 35, 15}, -- tier 3: legendary hunting grounds
 }
 
+-- ---------------------------------------------------------------------------
+-- M37: Diablo-style prefix & suffix affixes
+-- ---------------------------------------------------------------------------
+
+-- Prefix table: each entry may add flat "dmg", flat "armor", a lifesteal
+-- flag, or bonus "uses" (extra charges granted via the bonus_max_uses meta).
+rpg.AFFIX_PREFIXES = {
+	{name = "Voltaic", dmg = 2},
+	{name = "Vampiric", lifesteal = 1},
+	{name = "Overclocked", dmg = 1, uses = 10},
+	{name = "Runeforged", dmg = 2, armor = 2},
+	{name = "Aetherial", dmg = 2, armor = 2},
+}
+
+rpg.AFFIX_SUFFIXES = {
+	{name = "of Leeching", lifesteal = 1},
+	{name = "of the Titan", dmg = 2, armor = 2},
+	{name = "of Haste", dmg = 1},
+	{name = "of Warding", armor = 2},
+	{name = "of Endurance", uses = 15},
+}
+
+---Roll a random affix (table entry) from an affix list.
+local function roll_affix(list)
+	return list[math.random(#list)]
+end
+
 ---Pick a rarity index (1..4) using tier-dependent weights.
 local function roll_rarity(tier)
 	local w = CRATE_WEIGHTS[tier] or CRATE_WEIGHTS[1]
@@ -61,15 +88,42 @@ local function roll_rarity(tier)
 	return #w
 end
 
+---Dwarf Fortress-style one-line provenance for legendary artifacts:
+---"Forged by <leader> of <faction> during the <epoch>." Pulls maker and era
+---straight out of craftler_lore's chronicle when available.
+local function make_provenance()
+	if not (craftler_lore and craftler_lore.get_world) then return nil end
+	local ok, world = pcall(craftler_lore.get_world)
+	if not ok or type(world) ~= "table" then return nil end
+	local factions = world.factions
+	if type(factions) ~= "table" or #factions == 0 then return nil end
+	local fac = factions[math.random(#factions)]
+	local epoch = "Wasteland Age"
+	if type(world.epochs) == "table" and #world.epochs > 0 then
+		epoch = world.epochs[math.random(#world.epochs)].name or epoch
+	end
+	-- "during the The Collapse" reads badly; drop a leading "The ".
+	epoch = tostring(epoch):gsub("^The ", "")
+	return ("Forged by %s of %s during the %s."):format(
+		tostring(fac.leader or "an unknown smith"), tostring(fac.name), epoch)
+end
+
 ---Returns an ItemStack: ~35% of the time a rarity-rolled armor piece (with
 ---"bonus_armor" meta), otherwise one of the RPG weapons with rarity metadata
 ---set: rarity name ("Common"|"Uncommon"|"Rare"|"Legendary"), a colorized-style
----description (e.g. "[Rare] Overclocked Scrap Rifle (+4 DMG)"), and a
----"bonus_dmg" meta int.
+---description (e.g. "[Rare] Voltaic Rune Blade of Haste (+6 DMG, 32 charges)"),
+---and a "bonus_dmg" meta int. Rare/Legendary drops also roll Diablo-style
+---prefix/suffix affixes (AFFIX_PREFIXES / AFFIX_SUFFIXES); Legendaries carry
+---a Dwarf Fortress-style "provenance" lore line.
 function rpg.roll_loot(tier)
 	tier = math.max(1, math.min(3, tier or 1))
 	local rarity = RARITIES[roll_rarity(tier)]
 	local bonus = math.random(rarity.bonus[1], rarity.bonus[2])
+
+	-- M37: Rare+ drops get a prefix and suffix rolled onto the item.
+	local affixed = rarity.name == "Rare" or rarity.name == "Legendary"
+	local prefix = affixed and roll_affix(rpg.AFFIX_PREFIXES) or nil
+	local suffix = affixed and roll_affix(rpg.AFFIX_SUFFIXES) or nil
 
 	-- ~35% of drops are armor pieces instead of weapons.
 	if math.random(100) <= 35 then
@@ -78,12 +132,38 @@ function rpg.roll_loot(tier)
 		local reg = core.registered_items[stack:get_name()]
 		local meta = stack:get_meta()
 		local uses = (rpg.max_uses_for and rpg.max_uses_for(rarity.name)) or 80
+		local bonus_armor = bonus
+		local bonus_dmg = 0
+		local extra_uses = 0
+		if prefix then
+			bonus_armor = bonus_armor + (prefix.armor or 0)
+			bonus_dmg = bonus_dmg + (prefix.dmg or 0)
+			extra_uses = extra_uses + (prefix.uses or 0)
+		end
+		if suffix then
+			bonus_armor = bonus_armor + (suffix.armor or 0)
+			bonus_dmg = bonus_dmg + (suffix.dmg or 0)
+			extra_uses = extra_uses + (suffix.uses or 0)
+		end
 		meta:set_string("rarity", rarity.name)
 		meta:set_int("max_uses", uses)
-		meta:set_int("bonus_armor", bonus)
-		meta:set_string("description",
-			("[%s] %s (+%d ARM, %d charges)"):format(rarity.name,
-				(reg and reg.description) or "Armor", bonus, uses))
+		if extra_uses > 0 then meta:set_int("bonus_max_uses", extra_uses) end
+		meta:set_int("bonus_armor", bonus_armor)
+		if bonus_dmg > 0 then meta:set_int("bonus_dmg", bonus_dmg) end
+		local name_part = (reg and reg.description) or "Armor"
+		if prefix then
+			meta:set_string("affix_prefix", prefix.name)
+			name_part = prefix.name .. " " .. name_part
+		end
+		if suffix then meta:set_string("affix_suffix", suffix.name) end
+		local lifesteal = (prefix and prefix.lifesteal or 0)
+			+ (suffix and suffix.lifesteal or 0)
+		if lifesteal > 0 then meta:set_int("affix_lifesteal", lifesteal) end
+		local desc = ("[%s] %s%s (+%d ARM, %d charges)"):format(
+				rarity.name, name_part,
+				suffix and (" " .. suffix.name) or "", bonus_armor,
+				uses + extra_uses)
+		meta:set_string("description", desc)
 		return stack
 	end
 
@@ -96,11 +176,49 @@ function rpg.roll_loot(tier)
 
 	local meta = stack:get_meta()
 	local uses = (rpg.max_uses_for and rpg.max_uses_for(rarity.name)) or 80
+	local bonus_dmg = bonus
+	local bonus_armor = 0
+	local extra_uses = 0
+	if prefix then
+		bonus_dmg = bonus_dmg + (prefix.dmg or 0)
+		bonus_armor = bonus_armor + (prefix.armor or 0)
+		extra_uses = extra_uses + (prefix.uses or 0)
+	end
+	if suffix then
+		bonus_dmg = bonus_dmg + (suffix.dmg or 0)
+		bonus_armor = bonus_armor + (suffix.armor or 0)
+		extra_uses = extra_uses + (suffix.uses or 0)
+	end
 	meta:set_string("rarity", rarity.name)
 	meta:set_int("max_uses", uses)
-	meta:set_int("bonus_dmg", bonus)
-	meta:set_string("description",
-		("[%s] %s (+%d DMG, %d charges)"):format(rarity.name, base_desc, bonus, uses))
+	if extra_uses > 0 then meta:set_int("bonus_max_uses", extra_uses) end
+	meta:set_int("bonus_dmg", bonus_dmg)
+	if bonus_armor > 0 then meta:set_int("bonus_armor", bonus_armor) end
+	local name_part = base_desc
+	if prefix then
+		meta:set_string("affix_prefix", prefix.name)
+		name_part = prefix.name .. " " .. name_part
+	end
+	if suffix then meta:set_string("affix_suffix", suffix.name) end
+	local lifesteal = (prefix and prefix.lifesteal or 0)
+		+ (suffix and suffix.lifesteal or 0)
+	if lifesteal > 0 then meta:set_int("affix_lifesteal", lifesteal) end
+
+	local desc = ("[%s] %s%s (+%d DMG, %d charges)"):format(
+		rarity.name, name_part,
+			suffix and (" " .. suffix.name) or "", bonus_dmg,
+			uses + extra_uses)
+
+	-- M37: legendary artifacts get Dwarf Fortress-style provenance lore.
+	if rarity.name == "Legendary" then
+		local prov = make_provenance()
+		if prov then
+			meta:set_string("provenance", prov)
+			desc = desc .. "\n" .. prov
+		end
+	end
+
+	meta:set_string("description", desc)
 
 	return stack
 end
