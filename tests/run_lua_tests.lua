@@ -2333,6 +2333,100 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST M47: Diplomatic Treaties (Civ 4) & Research Pact XP bonus
+-- ---------------------------------------------------------------------------
+do
+	local fid = craftler_lore.get_world().factions[1].id
+
+	-- All three treaties are defined with name/desc metadata.
+	local expected = {
+		open_borders = "Borders",
+		research_pact = "Pact",
+		mutual_defense = "Defense",
+	}
+	for tid, hint in pairs(expected) do
+		local def = craftler_factions.TREATIES[tid]
+		assert(type(def) == "table" and type(def.name) == "string"
+			and def.name:find(hint, 1, true)
+			and type(def.desc) == "string" and #def.desc > 0,
+			"M47: TREATIES." .. tid .. " defined with name/desc")
+	end
+	assert(#craftler_factions.TREATY_ORDER == 3,
+		"M47: exactly three treaties in TREATY_ORDER")
+
+	-- Signing below Friendly rep (10) is rejected. Players are parked far
+	-- from the origin so co-op rep-sharing with other test players (all at
+	-- the spawn position) does not interfere with the seeded reputation.
+	players["diplomat"] = make_player("diplomat")
+	players["diplomat"].pos = {x = 9000, y = 5, z = 9000}
+	assert(craftler_factions.add_rep("diplomat", fid, 5) == 5,
+		"M47: diplomat seeded at Wary rep (5)")
+	local ok, err = craftler_factions.sign_treaty(players["diplomat"], fid,
+		"open_borders")
+	assert(ok == false and type(err) == "string" and #err > 0,
+		"M47: sign_treaty fails below Friendly rep")
+	assert(craftler_factions.has_treaty("diplomat", fid, "open_borders") == false,
+		"M47: no treaty persisted after rejection")
+
+	-- At Friendly+ rep the treaty signs successfully.
+	craftler_factions.add_rep("diplomat", fid, 20) -- now 25 (Friendly)
+	ok = craftler_factions.sign_treaty(players["diplomat"], fid,
+		"open_borders")
+	assert(ok == true, "M47: sign_treaty succeeds at Friendly rep")
+	assert(craftler_factions.has_treaty("diplomat", fid, "open_borders"),
+		"M47: has_treaty true after signing")
+	assert(not craftler_factions.has_treaty("diplomat", fid, "research_pact"),
+		"M47: unsigned treaty reads false")
+
+	-- Duplicate signing is rejected.
+	local dup_ok = craftler_factions.sign_treaty(players["diplomat"], fid,
+		"open_borders")
+	assert(dup_ok == false, "M47: duplicate treaty signing rejected")
+
+	-- has_any_treaty spans factions.
+	local other_fid = craftler_lore.get_world().factions[2].id
+	craftler_factions.add_rep("diplomat", other_fid, 60) -- Allied
+	assert(craftler_factions.sign_treaty("diplomat", other_fid,
+		"research_pact") == true,
+		"M47: research_pact signed with a second faction")
+	assert(craftler_factions.has_any_treaty("diplomat", "open_borders"),
+		"M47: has_any_treaty finds open_borders")
+	assert(craftler_factions.has_any_treaty("diplomat", "research_pact"),
+		"M47: has_any_treaty finds research_pact across factions")
+	assert(not craftler_factions.has_any_treaty("diplomat", "mutual_defense"),
+		"M47: has_any_treaty false for unsigned treaty")
+
+	-- cancel_treaty removes the treaty.
+	assert(craftler_factions.cancel_treaty("diplomat", fid, "open_borders"),
+		"M47: cancel_treaty returns true when a treaty exists")
+	assert(not craftler_factions.has_treaty("diplomat", fid, "open_borders"),
+		"M47: cancelled treaty no longer reads true")
+	assert(craftler_factions.cancel_treaty("diplomat", fid,
+		"mutual_defense") == false,
+		"M47: cancel_treaty false for an unsigned treaty")
+
+	-- Research Pact grants +20% XP via rpg.add_xp (floor(80 * 1.2) = 96,
+	-- staying under the level-1 threshold of 100 XP).
+	players["scholar"] = make_player("scholar")
+	players["scholar"].pos = {x = 9000, y = 5, z = 8000}
+	local scholar_fid = craftler_lore.get_world().factions[3].id
+	craftler_factions.add_rep("scholar", scholar_fid, 40)
+	assert(craftler_factions.sign_treaty(players["scholar"], scholar_fid,
+		"research_pact") == true, "M47: scholar signs research_pact")
+	craftler_rpg.add_xp("scholar", 80)
+	local scholar_stats = craftler_rpg.get_stats(players["scholar"])
+	assert(scholar_stats.xp == 96 and scholar_stats.level == 1,
+		"rpg: research_pact grants +20% XP (80 base -> 96)")
+
+	-- A player without the pact gets the unmodified amount.
+	players["plain"] = make_player("plain")
+	players["plain"].pos = {x = 9500, y = 5, z = 9500}
+	craftler_rpg.add_xp("plain", 80)
+	assert(craftler_rpg.get_stats(players["plain"]).xp == 80,
+		"rpg: XP is unmodified without a research_pact")
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))

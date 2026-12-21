@@ -311,11 +311,30 @@ sfinv.register_page("craftler_factions:diplomacy", {
 				fac.leader, fac.archetype or "faction")
 			lines[#lines + 1] = ("  Ethos: %s"):format(fac.ethos)
 			lines[#lines + 1] = ("  Your reputation: %d (%s)"):format(rep, stance)
+
+			-- M47: list currently signed treaties with this faction.
+			local signed_names = {}
+			for _, tid in ipairs(craftler_factions.TREATY_ORDER) do
+				if craftler_factions.has_treaty(player_name, fac.id, tid) then
+					signed_names[#signed_names + 1] =
+						craftler_factions.TREATIES[tid].name
+				end
+			end
+			lines[#lines + 1] = ("  Treaties: %s")
+				:format(#signed_names > 0 and table.concat(signed_names, ", ") or "none")
 			lines[#lines + 1] = ""
 
 			local y = 0.6 + (idx - 1) * 1.85
 			buttons[#buttons + 1] = ("button[5.35,%.2f;2.55,0.85;gift_%s;Gift [%d] (%d Scrap)]")
 				:format(y, fac.id, idx, GIFT_SCRAP_COST)
+			-- M47: one-click treaty buttons (sign/cancel toggle) per faction.
+			for tidx, tid in ipairs(craftler_factions.TREATY_ORDER) do
+				local x = 5.35 + (tidx - 1) * 1.32
+				local check = craftler_factions.has_treaty(player_name, fac.id, tid)
+				buttons[#buttons + 1] = ("button[%.2f,%.2f;1.28,0.75;treaty_%s:%s;%s%s]")
+					:format(x, y + 0.92, fac.id, tid,
+						check and "✓ " or "", craftler_factions.TREATIES[tid].name)
+			end
 		end
 
 		local text = table.concat(lines, "\n")
@@ -332,8 +351,24 @@ sfinv.register_page("craftler_factions:diplomacy", {
 				sfinv.set_player_inventory_formspec(player, context)
 				return
 			end
+			-- M47: treaty buttons sign/cancel with one click — no typing.
+			local fac_id, tid = field:match("^treaty_([^:]+):([%w_]+)$")
+			if fac_id and tid then
+				local name = player:get_player_name()
+				if craftler_factions.has_treaty(name, fac_id, tid) then
+					craftler_factions.cancel_treaty(name, fac_id, tid)
+				else
+					craftler_factions.sign_treaty(player, fac_id, tid)
+				end
+				sfinv.set_player_inventory_formspec(player, context)
+				return
+			end
 		end
 	end,
 })
+
+-- M47: Diplomatic Treaties (treaties.lua dofiled from here so the API is
+-- available anywhere craftler_factions is loaded).
+dofile(core.get_modpath("craftler_factions") .. "/treaties.lua")
 
 core.log("action", "craftler_factions loaded")

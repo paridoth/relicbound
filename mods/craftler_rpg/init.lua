@@ -115,6 +115,11 @@ function rpg.add_xp(player_name, amount)
 			amount = math.floor((amount or 0) * rested.xp_mult)
 		end
 	end
+	-- M47: Research Pact treaty grants a +20% XP bonus while signed.
+	if type(craftler_factions) == "table" and craftler_factions.has_any_treaty
+			and craftler_factions.has_any_treaty(player_name, "research_pact") then
+		amount = math.floor((amount or 0) * 1.20)
+	end
 	grant_xp(player_name, amount)
 	if craftler_core and craftler_core.get_coop_allies then
 		local share = math.floor((amount or 0) * 0.5)
