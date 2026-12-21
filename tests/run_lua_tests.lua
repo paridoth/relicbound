@@ -214,6 +214,7 @@ end
 
 -- Player mock ---------------------------------------------------------------------------
 local players = {}          -- name -> player
+local dropped_items = {}    -- captured core.add_item ground drops
 local chat_log = {}         -- captured core.chat_send_player messages
 local particle_bursts = {}  -- captured core.add_particlespawner defs
 local current_mod = "craftler_structures" -- mod whose init.lua is loading
@@ -374,7 +375,10 @@ core = {
 	log = function() end,
 	after = function(_, fn) fn() end,
 	add_entity = function() end,
-	add_item = function() end,
+	add_item = function(_pos, stack)
+		-- Capture ground drops for assertions (replaces the old no-op).
+		dropped_items[#dropped_items + 1] = stack
+	end,
 	add_particle = function() end,
 
 	set_node = function() end,
@@ -473,8 +477,10 @@ sfinv = {
 	set_player_inventory_formspec = function() end,
 	set_page = function() end,
 }
-mobs = {registered_entities = {}, register_entity = function() end,
-	register_mob = function() end}
+mobs = {registered_entities = {}, registered_mobs = {},
+	register_entity = function() end,
+	-- add_mob returns nil in unit tests (spawns are integration-only).
+	register_mob = function(_, name, def) mobs.registered_mobs[name] = def end}
 
 -- ---------------------------------------------------------------------------
 -- Deep equality helper (for determinism checks)
@@ -512,6 +518,63 @@ local Cities = assert(dofile(MODS .. "/craftler_structures/cities.lua"),
 current_mod = "craftler_rpg"
 dofile(MODS .. "/craftler_rpg/init.lua")
 current_mod = "craftler_structures"
+
+-- ---------------------------------------------------------------------------
+-- TEST: M50 — Wandering Forgotten Beasts / World Titans (titans.lua)
+-- ---------------------------------------------------------------------------
+do
+	-- The Forgotten Beast boss mob is registered.
+	local beast = mobs.registered_mobs["craftler_rpg:forgotten_beast"]
+	assert(type(beast) == "table", "titans: forgotten_beast mob registered")
+	assert(beast.type == "monster", "titans: beast is a hostile monster")
+	assert(beast.custom_attack, "titans: beast has ghost-skipping AI hook")
+	assert(beast.textures[1] == "craftler_boss_colossus.png",
+		"titans: beast reuses an existing boss texture")
+
+	-- Profiles are deterministic per seed and well-formed.
+	local p1 = craftler_rpg.generate_titan_profile(42)
+	local p2 = craftler_rpg.generate_titan_profile(42)
+	assert(deep_equal(p1, p2), "titans: generate_titan_profile is deterministic")
+	assert(type(p1.full_name) == "string" and #p1.full_name > 0,
+		"titans: full_name is non-empty")
+	assert(p1.full_name:find(" the ", 1, true),
+		"titans: full_name follows '<Name> the <Element> <Epithet>' form")
+	local valid_element = false
+	for _, el in ipairs(craftler_rpg.TITAN_ELEMENTS) do
+		if el == p1.element then valid_element = true end
+	end
+	assert(valid_element, "titans: element comes from rpg.TITAN_ELEMENTS")
+	assert(p1.hp >= 100, "titans: titan hp is boss-tier (>= 100)")
+	assert(type(p1.chronicle) == "string"
+		and p1.chronicle:find(p1.full_name, 1, true),
+		"titans: chronicle names the titan")
+
+	-- Death rewards: guaranteed Legendary + relic token + monster core + XP.
+	dropped_items = {}
+	players["titan_slayer"] = make_player("titan_slayer")
+	craftler_rpg.titan_death_rewards({x = 10, y = 5, z = -20},
+		players["titan_slayer"])
+
+	local got_legendary, got_token, got_core = false, false, false
+	for _, drop in ipairs(dropped_items) do
+		if type(drop) == "string" then
+			if drop == "craftler_structures:relic_token" then got_token = true end
+			if drop == "craftler_ranch:monster_core" then got_core = true end
+		elseif type(drop) == "table" and drop.get_meta then
+			if drop:get_meta():get_string("rarity") == "Legendary" then
+				got_legendary = true
+			end
+		end
+	end
+	assert(got_legendary, "titans: death rewards drop a Legendary item")
+	assert(got_token, "titans: death rewards drop a relic token")
+	assert(got_core, "titans: death rewards drop a monster core")
+
+	-- The slayer earned +200 XP (level 1 needs 100 XP, so they leveled).
+	local st = craftler_rpg.get_stats(players["titan_slayer"])
+	assert(st.level >= 2 and st.stat_points >= 3,
+		"titans: killer gained +200 XP (and leveled up)")
+end
 
 dofile(MODS .. "/craftler_quests/init.lua")
 
