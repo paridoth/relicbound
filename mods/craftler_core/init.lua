@@ -431,7 +431,9 @@ local function nv_place_light(player)
 	pos.y = pos.y + 1
 	if core.get_node(pos).name == "air" then
 		core.set_node(pos, {name = "craftler_core:nv_light"})
-		nv_state[player:get_player_name()].last_light_pos = pos
+		local pname = player:get_player_name()
+		nv_state[pname] = nv_state[pname] or {}
+		nv_state[pname].last_light_pos = pos
 	end
 end
 
