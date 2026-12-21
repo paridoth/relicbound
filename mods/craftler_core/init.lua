@@ -483,6 +483,44 @@ core.register_chatcommand("nv", {
 	func = toggle_night_vision,
 })
 
+-- Minecraft-style Sprinting ------------------------------------------------------------
+
+-- Per-player sprint state: sprinting[name] = true while a player is sprinting.
+local sprinting = {}
+
+-- Throttled globalstep: aux1 + a movement key starts a 1.6x speed sprint.
+local sprint_timer = 0.0
+
+core.register_globalstep(function(dtime)
+	sprint_timer = sprint_timer + dtime
+	if sprint_timer < 0.1 then return end
+	sprint_timer = 0
+	for _, player in ipairs(core.get_connected_players()) do
+		local name = player:get_player_name()
+		local ctrl = player:get_player_control()
+		local wants_sprint = ctrl.aux1 and (ctrl.up or ctrl.down
+			or ctrl.left or ctrl.right) or false
+		if wants_sprint then
+			if not sprinting[name] then
+				-- Only boost players at normal speed; don't clobber obby ramp
+				-- boosts (2.5) or jetpack overrides.
+				local override = player:get_physics_override()
+				if not override.speed or override.speed <= 1.65 then
+					player:set_physics_override({speed = 1.6})
+					sprinting[name] = true
+				end
+			end
+		elseif sprinting[name] then
+			player:set_physics_override({speed = 1.0})
+			sprinting[name] = nil
+		end
+	end
+end)
+
+core.register_on_leaveplayer(function(player)
+	sprinting[player:get_player_name()] = nil
+end)
+
 -- Adventurer Gravestone: wilderness deaths bury the player's gear in a
 -- node-marked grave they can right-click to recover (logic in coop.lua).
 core.register_node("craftler_core:gravestone", {
