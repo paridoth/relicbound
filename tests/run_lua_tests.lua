@@ -2882,6 +2882,123 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST: M53 — Fishing & Cooking (fishing.lua)
+-- ---------------------------------------------------------------------------
+do
+	-- Registration surface: rod, fish, and the three stat-boost meals.
+	local rod = core.registered_items["craftler_homestead:fishing_rod"]
+	assert(rod, "M53: craftler_homestead:fishing_rod registered")
+	assert(type(rod.on_use) == "function"
+		and type(rod.on_secondary_use) == "function",
+		"M53: fishing rod wires on_use & on_secondary_use")
+	assert(core.registered_items["craftler_homestead:fresh_fish"],
+		"M53: craftler_homestead:fresh_fish registered")
+	for _, item in ipairs({"might_stew", "arcane_tea", "tech_espresso"}) do
+		local def = core.registered_items["craftler_homestead:" .. item]
+		assert(def and type(def.on_use) == "function",
+			"M53: edible meal registered: " .. item)
+	end
+
+	-- Fishing rod crafted from 2 wood + 1 scrap (zero-typing, use to cast).
+	local rod_recipe = false
+	for _, rec in ipairs(craft_recipes) do
+		if rec.output == "craftler_homestead:fishing_rod" then
+			local woods, scraps = 0, 0
+			for _, ing in ipairs(rec.recipe or {}) do
+				if ing == "craftler_core:wood" then woods = woods + 1
+				elseif ing == "craftler_core:scrap" then scraps = scraps + 1 end
+			end
+			if woods == 2 and scraps == 1 then rod_recipe = true end
+		end
+	end
+	assert(rod_recipe, "M53: fishing rod crafted from 2 wood + 1 scrap")
+
+	-- Casting without water nearby fails cleanly.
+	players["angler"] = make_player("angler")
+	local angler = players["angler"]
+	fake_now_us.t = 5000
+	assert(craftler_homestead.cast_fishing_line(angler) == false,
+		"M53: cast fails with no water within 6 blocks")
+
+	-- Casting with water_override succeeds and stocks the main inventory.
+	local seen_catch = {}
+	for i = 1, 40 do
+		fake_now_us.t = 5000 + i * 4 -- step past the 3s cooldown each round
+		local ok, caught = craftler_homestead.cast_fishing_line(angler, true)
+		assert(ok == true and type(caught) == "string" and #caught > 0,
+			"M53: cast_fishing_line(player, true) returns a valid catch")
+		assert(angler:get_inventory():contains_item("main", caught .. " 1"),
+			"M53: the catch lands in the main inventory: " .. caught)
+		seen_catch[caught] = true
+		if seen_catch["craftler_homestead:fresh_fish"]
+				and seen_catch["craftler_core:scrap"] then break end
+	end
+	assert(seen_catch["craftler_homestead:fresh_fish"],
+		"M53: fishing yields fresh river fish")
+	assert(seen_catch["craftler_core:scrap"],
+		"M53: fishing hauls up sunken scrap")
+
+	-- 3s cast cooldown blocks a second immediate cast.
+	fake_now_us.t = fake_now_us.t + 4
+	assert(craftler_homestead.cast_fishing_line(angler, true) == true,
+		"M53: cast succeeds once the cooldown has passed")
+	assert(craftler_homestead.cast_fishing_line(angler, true) == false,
+		"M53: rapid recast is blocked by the 3s cooldown")
+
+	-- The rod's on_use casts near real water (mock find_nodes_in_area).
+	local saved_find = core.find_nodes_in_area
+	core.find_nodes_in_area = function() return {{x = 1, y = 0, z = 0}} end
+	fake_now_us.t = fake_now_us.t + 4
+	local rod_stack = ItemStack("craftler_homestead:fishing_rod")
+	assert(rod.on_use(rod_stack, angler):get_name()
+		== "craftler_homestead:fishing_rod",
+		"M53: rod on_use casts the line and keeps the rod")
+	core.find_nodes_in_area = saved_find
+
+	-- eat_meal heals HP and activates the 180s timed stat buff.
+	players["gourmand"] = make_player("gourmand")
+	local gourmand = players["gourmand"]
+	gourmand:set_hp(10)
+	fake_now_us.t = 6000
+	local eat_ok, meal_buff = craftler_homestead.eat_meal(gourmand, "might_stew")
+	assert(eat_ok == true, "M53: eat_meal(might_stew) succeeds")
+	assert(gourmand:get_hp() == 16, "M53: Might Stew heals +6 HP (10 -> 16)")
+	assert(type(meal_buff) == "table" and meal_buff.stat == "might"
+		and meal_buff.bonus == 2,
+		"M53: the meal buff grants +2 Might")
+	local active = craftler_homestead.get_meal_buff("gourmand")
+	assert(active and active.stat == "might" and active.bonus == 2
+		and active.expires_at == 6000 + 180,
+		"M53: get_meal_buff reports stat/bonus with a 180s expiry")
+	assert(craftler_homestead.get_meal_buff("someone_else") == nil,
+		"M53: buffs are per-player")
+
+	-- The buff expires after the timed window.
+	fake_now_us.t = fake_now_us.t + 179
+	assert(craftler_homestead.get_meal_buff("gourmand"),
+		"M53: buff still active just before expiry")
+	fake_now_us.t = fake_now_us.t + 2
+	assert(craftler_homestead.get_meal_buff("gourmand") == nil,
+		"M53: the meal buff expires after 180s")
+
+	-- Arcane Tea & Tech Espresso buffs carry their own stats.
+	players["scholar2"] = make_player("scholar2")
+	craftler_homestead.eat_meal(players["scholar2"], "arcane_tea")
+	local ab = craftler_homestead.get_meal_buff("scholar2")
+	assert(ab and ab.stat == "arcane" and ab.bonus == 2,
+		"M53: Arcane Tea grants +2 Arcane")
+	players["barista"] = make_player("barista")
+	craftler_homestead.eat_meal(players["barista"], "tech_espresso")
+	local tb = craftler_homestead.get_meal_buff("barista")
+	assert(tb and tb.stat == "tech" and tb.bonus == 2,
+		"M53: Tech Espresso grants +2 Tech")
+
+	-- Unknown meal ids are rejected.
+	assert(craftler_homestead.eat_meal(gourmand, "no_such_stew") == false,
+		"M53: eat_meal rejects unknown meal ids")
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))

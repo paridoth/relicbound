@@ -426,3 +426,6 @@ core.register_chatcommand("give_homestead", {
 })
 
 hs.MOB_HANDLER = make_animal_handler -- exposed for tests/other mods.
+
+-- M53: fishing rod, fresh fish & stat-boost meals live in fishing.lua.
+dofile(core.get_modpath("craftler_homestead") .. "/fishing.lua")
