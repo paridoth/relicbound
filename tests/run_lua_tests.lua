@@ -433,6 +433,18 @@ core = {
 	register_on_generated = function() end,
 	register_on_player_receive_fields = function(fn) field_callbacks[#field_callbacks + 1] = fn end,
 	register_globalstep = function() end,
+
+	-- Real core.item_eat(hearts) returns an on_use that heals + consumes 1.
+	item_eat = function(change_hp)
+		return function(itemstack, user)
+			if user and user.get_hp then
+				local hp = user:get_hp() or 0
+				if hp > 0 then user:set_hp(math.min(20, hp + (change_hp or 1))) end
+			end
+			itemstack:take_item(1)
+			return itemstack
+		end
+	end,
 }
 
 -- sfinv / mobs stubs --------------------------------------------------------------------
@@ -1928,6 +1940,88 @@ do
 		assert(got_weapon, "traps: " .. pname .. " got a weapon from the chest")
 		assert(got_scrap, "traps: " .. pname .. " got +4 scrap from the chest")
 	end
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST M43: Wilderness Campfires & Well-Rested Buff (Neverwinter Nights)
+-- ---------------------------------------------------------------------------
+do
+	-- Craftable campfire node & edible ration are registered.
+	local fire = core.registered_nodes["craftler_core:campfire"]
+	assert(fire, "M43: craftler_core:campfire node registered")
+	assert(fire.drawtype == "nodebox", "M43: campfire uses nodebox drawtype")
+	assert(fire.light_source == 11, "M43: campfire emits light level 11")
+	assert(type(fire.on_rightclick) == "function",
+		"M43: campfire wires on_rightclick for zero-typing rest")
+
+	local recipe_found = false
+	for _, rec in ipairs(craft_recipes) do
+		if rec.output == "craftler_core:campfire" then
+			local woods, scraps = 0, 0
+			for _, item in ipairs(rec.recipe or {}) do
+				if item == "craftler_core:wood" then woods = woods + 1
+				elseif item == "craftler_core:scrap" then scraps = scraps + 1 end
+			end
+			if woods == 3 and scraps == 1 then recipe_found = true end
+		end
+	end
+	assert(recipe_found, "M43: campfire crafted from 3 wood + 1 scrap")
+
+	local ration = core.registered_items["craftler_core:hearty_ration"]
+	assert(ration and type(ration.on_use) == "function",
+		"M43: hearty ration registered as edible item (on_use)")
+
+	-- Damaged player rests at a campfire: heals to full & gains the buff.
+	players["camper"] = make_player("camper")
+	local camper = players["camper"]
+	camper:set_hp(6)
+	local ok, msg = craftler_core.rest_at_campfire(camper)
+	assert(ok == true and type(msg) == "string", "M43: rest_at_campfire succeeds")
+	assert(camper:get_hp() == 20, "M43: campfire rest heals to full HP")
+
+	local buff = craftler_core.get_well_rested("camper")
+	assert(buff and buff.xp_mult == 1.15,
+		"M43: Well-Rested buff grants +15% XP")
+	assert(buff and buff.expires_at == fake_now_us.t * 1e6 + 300 * 1e6,
+		"M43: Well-Rested buff lasts 300 seconds")
+
+	-- Right-clicking the campfire node also rests (zero typing!).
+	players["camper2"] = make_player("camper2")
+	players["camper2"]:set_hp(2)
+	fire.on_rightclick({x = 0, y = 0, z = 0}, {name = "craftler_core:campfire"},
+		players["camper2"])
+	assert(players["camper2"]:get_hp() == 20,
+		"M43: campfire on_rightclick rests & heals the clicker")
+
+	-- Cooking: an aether berry in the pack becomes a hearty ration.
+	players["cook"] = make_player("cook")
+	players["cook"]:get_inventory():add_item("main",
+		"craftler_homestead:aether_berry 1")
+	assert(craftler_core.rest_at_campfire(players["cook"]) == true,
+		"M43: cooking rest succeeds")
+	local cook_inv = players["cook"]:get_inventory()
+	assert(not cook_inv:contains_item("main", "craftler_homestead:aether_berry"),
+		"M43: raw aether berry consumed while cooking")
+	assert(cook_inv:contains_item("main", "craftler_core:hearty_ration 1"),
+		"M43: campfire cooks 1 aether berry into 1 hearty ration")
+
+	-- Buff expiry after 300s of world time.
+	fake_now_us.t = fake_now_us.t + 299
+	assert(craftler_core.get_well_rested("camper"),
+		"M43: Well-Rested buff still active before 300s")
+	fake_now_us.t = fake_now_us.t + 2
+	assert(craftler_core.get_well_rested("camper") == nil,
+		"M43: Well-Rested buff expires after 300s")
+
+	-- rpg.add_xp applies the +15% Well-Rested XP bonus.
+	players["buffed"] = make_player("buffed")
+	assert(craftler_core.rest_at_campfire(players["buffed"]) == true,
+		"M43: buffed player rests")
+	local before_stats = craftler_rpg.get_stats(players["buffed"])
+	assert(before_stats.xp == 0, "M43: fresh camper starts at 0 XP")
+	craftler_rpg.add_xp("buffed", 20) -- floor(20 * 1.15) = 23
+	assert(craftler_rpg.get_stats(players["buffed"]).xp == 23,
+		"rpg: add_xp applies the +15% Well-Rested XP bonus")
 end
 
 -- ---------------------------------------------------------------------------

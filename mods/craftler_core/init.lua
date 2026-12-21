@@ -1122,3 +1122,6 @@ dofile(modpath .. "/recall.lua")
 
 -- Z Quick-Action Menu: one-key access to combat, gear & sanctuary actions ---
 dofile(modpath .. "/quickmenu.lua")
+
+-- M43: Wilderness Campfires & Well-Rested Buff ------------------------------
+dofile(modpath .. "/campfire.lua")

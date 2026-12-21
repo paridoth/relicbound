@@ -108,6 +108,13 @@ function rpg.add_xp(player_name, amount)
 			amount = math.floor((amount or 0) * shrine_buff.xp_mult)
 		end
 	end
+	-- M43: Well-Rested campfire buff grants +15% XP for 5 minutes.
+	if craftler_core and craftler_core.get_well_rested then
+		local rested = craftler_core.get_well_rested(player_name)
+		if rested and rested.xp_mult then
+			amount = math.floor((amount or 0) * rested.xp_mult)
+		end
+	end
 	grant_xp(player_name, amount)
 	if craftler_core and craftler_core.get_coop_allies then
 		local share = math.floor((amount or 0) * 0.5)
