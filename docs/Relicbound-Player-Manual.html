@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Relicbound — Player Manual</title>
+<style>
+  @page {
+    size: letter;
+    margin: 0.42in 0.48in;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: "Inter", "Segoe UI", "Roboto", "Helvetica Neue", Arial, sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+    font-size: 10.5pt;
+    line-height: 1.42;
+  }
+
+  .page {
+    width: 100%;
+    height: 9.85in;
+    position: relative;
+    page-break-after: always;
+    break-after: page;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  /* Page Header Bar */
+  .page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 14px;
+    border-radius: 8px;
+    color: #ffffff;
+    margin-bottom: 14px;
+  }
+
+  .page-header .sec-tag {
+    font-size: 8.5pt;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0.9;
+  }
+
+  .page-header h1 {
+    margin: 0;
+    font-size: 16pt;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+
+  .page-header .pg-badge {
+    background: rgba(255, 255, 255, 0.22);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 9.5pt;
+  }
+
+  /* Color themes per section */
+  .theme-indigo { background: linear-gradient(135deg, #1e3a8a, #3b82f6); }
+  .theme-teal   { background: linear-gradient(135deg, #0f766e, #14b8a6); }
+  .theme-amber  { background: linear-gradient(135deg, #b45309, #f59e0b); }
+  .theme-rose   { background: linear-gradient(135deg, #9f1239, #e11d48); }
+  .theme-purple { background: linear-gradient(135deg, #5b21b6, #8b5cf6); }
+  .theme-slate  { background: linear-gradient(135deg, #0f172a, #334155); }
+
+  /* Cover Hero */
+  .cover-banner {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #0f766e 100%);
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 26px 28px;
+    margin-bottom: 18px;
+    border-bottom: 5px solid #f59e0b;
+  }
+
+  .cover-kicker {
+    font-size: 9pt;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #fbbf24;
+    margin-bottom: 6px;
+  }
+
+  .cover-title {
+    margin: 0 0 6px 0;
+    font-size: 34pt;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    line-height: 1.05;
+  }
+
+  .cover-sub {
+    margin: 0;
+    font-size: 12.5pt;
+    color: #e2e8f0;
+    font-weight: 500;
+  }
+
+  /* Section Headings */
+  h2 {
+    font-size: 12pt;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 12px 0 6px 0;
+    padding-bottom: 3px;
+    border-bottom: 2px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  h3 {
+    font-size: 10.5pt;
+    font-weight: 700;
+    color: #1e293b;
+    margin: 0 0 4px 0;
+  }
+
+  p {
+    margin: 0 0 7px 0;
+  }
+
+  /* Index Table */
+  .index-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0 6px;
+    margin-top: 6px;
+  }
+
+  .index-table td {
+    padding: 10px 12px;
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: middle;
+  }
+
+  .index-table td:first-child {
+    border-left: 5px solid #3b82f6;
+    border-radius: 6px 0 0 6px;
+    width: 58px;
+    font-weight: 800;
+    font-size: 11pt;
+    text-align: center;
+    color: #1e3a8a;
+  }
+
+  .index-table td:last-child {
+    border-right: 1px solid #e2e8f0;
+    border-radius: 0 6px 6px 0;
+    width: 82px;
+    text-align: right;
+    font-weight: 800;
+    font-size: 11pt;
+    color: #0f172a;
+  }
+
+  .idx-teal td:first-child   { border-left-color: #14b8a6; color: #0f766e; }
+  .idx-amber td:first-child  { border-left-color: #f59e0b; color: #b45309; }
+  .idx-rose td:first-child   { border-left-color: #e11d48; color: #9f1239; }
+  .idx-purple td:first-child { border-left-color: #8b5cf6; color: #5b21b6; }
+  .idx-slate td:first-child  { border-left-color: #334155; color: #0f172a; }
+
+  .idx-title {
+    font-weight: 800;
+    font-size: 11pt;
+    color: #0f172a;
+    display: block;
+  }
+
+  .idx-desc {
+    font-size: 9.2pt;
+    color: #475569;
+  }
+
+  /* Standard Tables */
+  table.clean {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 6px 0 10px 0;
+    font-size: 9.8pt;
+  }
+
+  table.clean th {
+    background: #f1f5f9;
+    color: #0f172a;
+    text-align: left;
+    padding: 5px 10px;
+    font-weight: 700;
+    border-bottom: 2px solid #cbd5e1;
+  }
+
+  table.clean td {
+    padding: 4.5px 10px;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: top;
+  }
+
+  table.clean tr:nth-child(even) td {
+    background: #f8fafc;
+  }
+
+  /* Keycaps & Code */
+  kbd {
+    display: inline-block;
+    padding: 2px 7px;
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 9pt;
+    font-weight: 700;
+    color: #0f172a;
+    background: #f1f5f9;
+    border: 1px solid #94a3b8;
+    border-bottom: 2.5px solid #64748b;
+    border-radius: 5px;
+    white-space: nowrap;
+  }
+
+  code {
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 9.2pt;
+    font-weight: 700;
+    background: #eef2ff;
+    color: #1e3a8a;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  /* Grid Layouts */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 6px;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 10px;
+    margin-top: 6px;
+  }
+
+  /* Cards & Callouts */
+  .card {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+
+  .card-accent-blue   { border-top: 4px solid #3b82f6; }
+  .card-accent-teal   { border-top: 4px solid #14b8a6; }
+  .card-accent-amber  { border-top: 4px solid #f59e0b; }
+  .card-accent-rose   { border-top: 4px solid #e11d48; }
+  .card-accent-purple { border-top: 4px solid #8b5cf6; }
+
+  .callout {
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-top: 8px;
+    border-left: 5px solid #3b82f6;
+    background: #eff6ff;
+  }
+
+  .callout-amber {
+    border-left-color: #f59e0b;
+    background: #fffbeb;
+  }
+
+  .callout-teal {
+    border-left-color: #14b8a6;
+    background: #f0fdfa;
+  }
+
+  .callout-purple {
+    border-left-color: #8b5cf6;
+    background: #f5f3ff;
+  }
+
+  .callout-rose {
+    border-left-color: #e11d48;
+    background: #fff1f2;
+  }
+
+  .callout-title {
+    font-weight: 800;
+    font-size: 10pt;
+    color: #0f172a;
+    margin-bottom: 3px;
+  }
+
+  /* Tutorial Step Blocks */
+  .step-box {
+    display: flex;
+    gap: 12px;
+    background: #ffffff;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 9px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    align-items: flex-start;
+  }
+
+  .step-num {
+    flex: 0 0 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: #0f766e;
+    color: #ffffff;
+    font-weight: 900;
+    font-size: 13pt;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .step-num.amber { background: #b45309; }
+
+  .step-body {
+    flex: 1;
+  }
+
+  .step-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 3px;
+  }
+
+  .step-title {
+    font-weight: 800;
+    font-size: 11pt;
+    color: #0f172a;
+  }
+
+  .check-box {
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: #64748b;
+    border: 1.5px solid #94a3b8;
+    border-radius: 4px;
+    padding: 1px 7px;
+  }
+
+  .try-line {
+    margin-top: 4px;
+    font-size: 9.5pt;
+    background: #f1f5f9;
+    padding: 4px 8px;
+    border-radius: 5px;
+    color: #0f172a;
+  }
+
+  .try-line strong {
+    color: #0f766e;
+  }
+
+  .try-line.amber strong {
+    color: #b45309;
+  }
+
+  /* Rarity Pills */
+  .pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 8.5pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .pill-common    { background: #e2e8f0; color: #334155; }
+  .pill-uncommon  { background: #dcfce7; color: #166534; }
+  .pill-rare      { background: #dbeafe; color: #1e40af; }
+  .pill-legendary { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; }
+
+  ul.tight {
+    margin: 4px 0 4px 18px;
+    padding: 0;
+  }
+
+  ul.tight li {
+    margin-bottom: 4px;
+  }
+
+  /* Footer */
+  .page-footer {
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid #cbd5e1;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.5pt;
+    color: #64748b;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1: COVER & QUICK INDEX ==================== -->
+<div class="page">
+  <div class="cover-banner">
+    <div class="cover-kicker">Quick-Start Field Guide &amp; Reference</div>
+    <h1 class="cover-title">RELICBOUND</h1>
+    <p class="cover-sub">Explore a world of magic and lost tech, build your Sanctuary Mansion, and team up with friends.</p>
+  </div>
+
+  <div class="grid-3" style="margin-bottom: 14px;">
+    <div class="card card-accent-teal">
+      <h3>Safe Home Base</h3>
+      <p style="margin:0; font-size:9.3pt;">Every world starts in your <strong>Sanctuary Mansion</strong>. Decorate, garden, raise pets, and talk with AI helpers in safety.</p>
+    </div>
+    <div class="card card-accent-amber">
+      <h3>Wilderness Adventure</h3>
+      <p style="margin:0; font-size:9.3pt;">Step through the <strong>Frontier Gate</strong> to explore ruins, battle monsters, use magic + tech skills, and find rare loot.</p>
+    </div>
+    <div class="card card-accent-purple">
+      <h3>Play Together</h3>
+      <p style="margin:0; font-size:9.3pt;">Explore as a team — or switch to <strong>Ghost Mode</strong> to build and watch the action without ever taking damage.</p>
+    </div>
+  </div>
+
+  <h2>Quick Index — Jump to Any Section</h2>
+  <table class="index-table">
+    <tr class="idx-indigo">
+      <td>01</td>
+      <td>
+        <span class="idx-title">Controls &amp; On-Screen Basics</span>
+        <span class="idx-desc">Movement, sprinting, inventory, mining, interacting, and seeing in the dark.</span>
+      </td>
+      <td>Page 2</td>
+    </tr>
+    <tr class="idx-teal">
+      <td>02</td>
+      <td>
+        <span class="idx-title">Tutorial Part 1: Inside the Sanctuary</span>
+        <span class="idx-desc">Steps 1–4 — Meet the mansion staff, use voice chat, paint outfits, and auto-stash loot.</span>
+      </td>
+      <td>Page 3</td>
+    </tr>
+    <tr class="idx-amber">
+      <td>03</td>
+      <td>
+        <span class="idx-title">Tutorial Part 2: Into the Wilds</span>
+        <span class="idx-desc">Steps 5–8 — Cross the Frontier Gate, open loot crates, test skills, and warp home.</span>
+      </td>
+      <td>Page 4</td>
+    </tr>
+    <tr class="idx-rose">
+      <td>04</td>
+      <td>
+        <span class="idx-title">Combat, Loot &amp; Playing Co-op</span>
+        <span class="idx-desc">Item charges, gravestones, co-op teamwork, Ghost Mode, and secrets to discover.</span>
+      </td>
+      <td>Page 5</td>
+    </tr>
+    <tr class="idx-purple">
+      <td>05</td>
+      <td>
+        <span class="idx-title">Mansion Fun &amp; Command Cheat Sheet</span>
+        <span class="idx-desc">Talking pets, Monster Rancher, Sky Obby parkour, and every handy slash command.</span>
+      </td>
+      <td>Page 6</td>
+    </tr>
+  </table>
+
+  <div class="callout callout-teal" style="margin-top: 14px;">
+    <div class="callout-title">How to Use This Manual</div>
+    New to Relicbound? Flip straight to <strong>Page 3</strong> and follow the <strong>8-step First 10 Minutes Tutorial</strong>. Keep <strong>Page 2 (Controls)</strong> and <strong>Page 6 (Commands)</strong> handy while you play — everything else you can discover by exploring!
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound Player Manual</span>
+    <span>Page 1 of 6</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 2: CONTROLS & BASICS ==================== -->
+<div class="page">
+  <div class="page-header theme-indigo">
+    <div>
+      <div class="sec-tag">Section 01</div>
+      <h1>Controls &amp; On-Screen Basics</h1>
+    </div>
+    <div class="pg-badge">Page 2</div>
+  </div>
+
+  <p>Relicbound uses classic block-game controls so moving around feels familiar right away.</p>
+
+  <h2>Keyboard &amp; Mouse Controls</h2>
+  <table class="clean" style="font-size: 9.2pt; line-height: 1.28; margin: 4px 0 8px 0;">
+    <thead>
+      <tr>
+        <th style="width: 28%; padding: 4px 8px;">Key / Button</th>
+        <th style="width: 22%; padding: 4px 8px;">Action</th>
+        <th style="padding: 4px 8px;">What It Does</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td>
+        <td style="padding: 3.5px 8px;"><strong>Move</strong></td>
+        <td style="padding: 3.5px 8px;">Walk forward, left, back, and right.</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>Space</kbd></td>
+        <td style="padding: 3.5px 8px;"><strong>Jump</strong></td>
+        <td style="padding: 3.5px 8px;">Hop up blocks, climb stairs, or swim upward in water.</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>Left Ctrl</kbd> (hold)</td>
+        <td style="padding: 3.5px 8px;"><strong>Sprint</strong></td>
+        <td style="padding: 3.5px 8px;">Run faster across open ground and escape danger.</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>Left Shift</kbd> (hold)</td>
+        <td style="padding: 3.5px 8px;"><strong>Sneak</strong></td>
+        <td style="padding: 3.5px 8px;">Walk slowly without falling off block edges.</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>E</kbd></td>
+        <td style="padding: 3.5px 8px;"><strong>Inventory</strong></td>
+        <td style="padding: 3.5px 8px;">Open your backpack, crafting grid, and character tabs.</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>Left-Click</kbd></td>
+        <td style="padding: 3.5px 8px;"><strong>Mine / Attack</strong></td>
+        <td style="padding: 3.5px 8px;">Hold to break blocks; click to swing weapons at monsters.</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>Right-Click</kbd></td>
+        <td style="padding: 3.5px 8px;"><strong>Use / Talk / Place</strong></td>
+        <td style="padding: 3.5px 8px;">Talk to NPCs &amp; pets, open chests/doors, use items, or place blocks.</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>1</kbd>–<kbd>8</kbd> / <kbd>Scroll</kbd></td>
+        <td style="padding: 3.5px 8px;"><strong>Hotbar Slot</strong></td>
+        <td style="padding: 3.5px 8px;">Switch the tool, weapon, or light held in your hand.</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>Q</kbd></td>
+        <td style="padding: 3.5px 8px;"><strong>Drop Item</strong></td>
+        <td style="padding: 3.5px 8px;">Toss the held item on the ground (great for sharing with friends).</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>T</kbd></td>
+        <td style="padding: 3.5px 8px;"><strong>Chat / Commands</strong></td>
+        <td style="padding: 3.5px 8px;">Open chat to talk to players or type <code>/commands</code>.</td>
+      </tr>
+      <tr>
+        <td style="padding: 3.5px 8px;"><kbd>F9</kbd> / <kbd>Esc</kbd></td>
+        <td style="padding: 3.5px 8px;"><strong>Map / Pause</strong></td>
+        <td style="padding: 3.5px 8px;">Toggle the corner minimap (<kbd>F9</kbd>) or open the menu (<kbd>Esc</kbd>).</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Two Essential Tricks</h2>
+  <div class="grid-2">
+    <div class="card card-accent-amber">
+      <h3>Seeing in the Dark</h3>
+      <ul class="tight">
+        <li><strong>Hold a Light:</strong> Put a <strong>Lantern</strong>, <strong>Glow Core</strong>, or <strong>Rad Crystal</strong> in your hand and it automatically lights up the area around you!</li>
+        <li><strong>Night Vision:</strong> Type <code>/nv</code> in chat to toggle Night Vision on or off anytime.</li>
+      </ul>
+    </div>
+    <div class="card card-accent-teal">
+      <h3>Picking Up &amp; Using Items</h3>
+      <ul class="tight">
+        <li><strong>Ground Loot:</strong> Walk close to dropped items (or punch them) to scoop them into your pack.</li>
+        <li><strong>Chests &amp; Tables:</strong> Aim your crosshair at a chest, NPC, or machine and press <kbd>Right-Click</kbd>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout" style="margin-top: 12px;">
+    <div class="callout-title">Reading the Bottom Bar (HUD)</div>
+    At the bottom of your screen you will see your <strong>Health</strong>, <strong>Hotbar (slots 1–8)</strong>, and <strong>XP / Level</strong>. If your health gets low, eat food, use a Medkit, or warp back to the Sanctuary!
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound Player Manual — Controls</span>
+    <span>Page 2 of 6</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 3: TUTORIAL PART 1 ==================== -->
+<div class="page">
+  <div class="page-header theme-teal">
+    <div>
+      <div class="sec-tag">Section 02 — First 10 Minutes Tutorial</div>
+      <h1>Part 1: Inside the Sanctuary</h1>
+    </div>
+    <div class="pg-badge">Page 3</div>
+  </div>
+
+  <p>Start here on your first play session! Follow these 4 quick steps inside the safe mansion before heading outside.</p>
+
+  <div class="step-box">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Explore the Sanctuary Mansion</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">You spawn inside the <strong>Sanctuary Estate</strong> — a safe home base where monsters cannot spawn or hurt you. Walk through the courtyard, main hall, and upper balcony to get your bearings.</p>
+      <div class="try-line"><strong>Try this:</strong> Hold <kbd>Left Ctrl</kbd> while walking to sprint around the mansion grounds.</div>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Talk to an AI Companion (Text or Voice!)</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Find <strong>Alaric the Butler</strong>, <strong>Barnaby</strong>, or <strong>Lyra</strong> and <kbd>Right-Click</kbd> them. You can type a question in the box and click <strong>Send</strong>, or click the <strong>Mic</strong> button to speak out loud — they will answer you back!</p>
+      <div class="try-line"><strong>Try this:</strong> Click one of the quick-order buttons — <strong>Explore</strong>, <strong>Delve</strong>, <strong>Guard</strong>, or <strong>Rest</strong> — to give your NPC a job right away.</div>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Customize &amp; Organize Your Home</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Look for three handy stations around the mansion:</p>
+      <ul class="tight">
+        <li><strong>Wardrobe Design Wall:</strong> <kbd>Right-Click</kbd> to paint your own custom outfit skin.</li>
+        <li><strong>Auto-Stash Vault:</strong> Unload all your loot with one click (or type <code>/stash</code> anywhere in the mansion).</li>
+        <li><strong>Architect Table:</strong> Add new wings and rooms onto your mansion as you collect materials.</li>
+      </ul>
+      <div class="try-line"><strong>Try this:</strong> Change your shirt color on the Wardrobe Wall, then open your inventory (<kbd>E</kbd>) to check your look.</div>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num">4</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Check Your Backpack &amp; Starter Gear</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Press <kbd>E</kbd> to open your inventory. Put a weapon or pickaxe in slot <kbd>1</kbd>, a light source (Lantern) in slot <kbd>2</kbd>, and food or healing items in slot <kbd>3</kbd>. Look for a <strong>Lore Book</strong> or <strong>Field Guide</strong> in the mansion if you want stories about the world.</p>
+      <div class="try-line"><strong>Try this:</strong> Drag items onto your bottom hotbar so you can swap them fast with <kbd>1</kbd>, <kbd>2</kbd>, and <kbd>3</kbd>.</div>
+    </div>
+  </div>
+
+  <div class="callout callout-teal" style="margin-top: 6px;">
+    <div class="callout-title">Ready for Adventure?</div>
+    Once your hotbar is set, flip to <strong>Page 4</strong> to step outside the safe zone!
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound Player Manual — Tutorial Part 1</span>
+    <span>Page 3 of 6</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 4: TUTORIAL PART 2 ==================== -->
+<div class="page">
+  <div class="page-header theme-amber">
+    <div>
+      <div class="sec-tag">Section 03 — First 10 Minutes Tutorial</div>
+      <h1>Part 2: Into the Wilds</h1>
+    </div>
+    <div class="pg-badge">Page 4</div>
+  </div>
+
+  <p>Now it is time to test your gear, explore new biomes, and bring treasure back to the Sanctuary.</p>
+
+  <div class="step-box">
+    <div class="step-num amber">5</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Cross the Frontier Barrier Gate</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Walk to the glowing <strong>Frontier Barrier</strong> at the edge of the Sanctuary courtyard and step through. Outside the barrier lies the open wilderness: Pine Forests, Ashlands, Red Wastes, Glow Mires, and ancient ruins.</p>
+      <div class="try-line amber"><strong>Try this:</strong> Press <kbd>F9</kbd> to turn on your minimap so you can see terrain and landmarks as you roam.</div>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num amber">6</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Find a Loot Crate &amp; Battle a Monster</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Explore nearby ruins for <strong>Loot Crates</strong> and roaming monsters. <kbd>Left-Click</kbd> to swing your weapon. Hover over any item you pick up to see its <strong>Rarity</strong> and how many <strong>Charges</strong> it has left.</p>
+      <div class="try-line amber"><strong>Try this:</strong> Save Rare or Legendary weapons for tough fights — use Common gear for everyday exploring!</div>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num amber">7</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Cast a Hybrid Tech / Magic Skill</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">In Relicbound, magic and sci-fi tech work together! Press <kbd>T</kbd> and test one of your starter combat abilities:</p>
+      <ul class="tight">
+        <li><code>/skill slam</code> — Heavy shockwave strike against nearby foes.</li>
+        <li><code>/skill emp</code> — Tech pulse that disrupts and damages enemies.</li>
+        <li><code>/skill nova</code> — Magic burst around your character.</li>
+      </ul>
+      <div class="try-line amber"><strong>Try this:</strong> Test <code>/skill nova</code> or <code>/skill emp</code> in an open clearing to see the effect!</div>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num amber">8</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Warp Back Home &amp; Stash Your Loot</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Backpack getting full or health running low? Use your <strong>Recall Stone</strong> (<kbd>Right-Click</kbd>) or type <code>/recall</code> (or <code>/sanctuary</code>) to teleport safely back to the Sanctuary Mansion. Then type <code>/stash</code> to neatly sort everything you found.</p>
+      <div class="try-line amber"><strong>Try this:</strong> Playing with a friend? Use a <strong>Town Portal Scroll</strong> so your whole team can hop home together.</div>
+    </div>
+  </div>
+
+  <div class="callout callout-rose" style="margin-top: 6px;">
+    <div class="callout-title">What If You Are Defeated in the Wilds?</div>
+    Don't panic! You respawn safely at the Sanctuary, and a <strong>Gravestone</strong> appears where you fell holding your dropped gear. Gear up with a backup weapon and head back to your Gravestone to reclaim your items.
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound Player Manual — Tutorial Part 2</span>
+    <span>Page 4 of 6</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 5: COMBAT, LOOT & CO-OP ==================== -->
+<div class="page">
+  <div class="page-header theme-rose">
+    <div>
+      <div class="sec-tag">Section 04</div>
+      <h1>Combat, Loot &amp; Playing Co-op</h1>
+    </div>
+    <div class="pg-badge">Page 5</div>
+  </div>
+
+  <h2>Loot Rarity &amp; Limited Charges</h2>
+  <p>Every tool and weapon has a limited number of <strong>charges</strong>. Everyday gear lasts a long time, while super-powerful relics have fewer charges — so you are always discovering and trying new gear instead of using one item forever.</p>
+
+  <table class="clean">
+    <thead>
+      <tr>
+        <th style="width: 22%;">Rarity</th>
+        <th style="width: 24%;">Typical Charges</th>
+        <th>Best Way to Use It</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="pill pill-common">Common</span></td>
+        <td><strong>High (120)</strong></td>
+        <td>Reliable everyday workhorse for mining, chopping, and weak mobs.</td>
+      </tr>
+      <tr>
+        <td><span class="pill pill-uncommon">Uncommon</span></td>
+        <td><strong>Medium (60)</strong></td>
+        <td>Solid upgrade with better damage or defense for exploring ruins.</td>
+      </tr>
+      <tr>
+        <td><span class="pill pill-rare">Rare</span></td>
+        <td><strong>Low (32)</strong></td>
+        <td>Special magic/tech affixes (like <em>Voltaic</em> or <em>Vampiric</em>). Great for elites.</td>
+      </tr>
+      <tr>
+        <td><span class="pill pill-legendary">Legendary</span></td>
+        <td><strong>Very Low (18)</strong></td>
+        <td>Named ancient artifacts with massive power. Save for bosses and emergencies!</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Playing With Friends (Co-op)</h2>
+  <div class="grid-2">
+    <div class="card card-accent-blue">
+      <h3>Team Up in the Wilds</h3>
+      <ul class="tight">
+        <li><strong>Combine Roles:</strong> One player can fight up front while another uses magic/tech skills or heals.</li>
+        <li><strong>Share Gear:</strong> Press <kbd>Q</kbd> to drop spare weapons, food, or lights for a teammate.</li>
+        <li><strong>Shared Portals:</strong> Open a Town Portal so everyone can jump back to the mansion together.</li>
+      </ul>
+    </div>
+    <div class="card card-accent-purple">
+      <h3>Ghost Mode — Peaceful Play</h3>
+      <p style="font-size:9.5pt;">Want to decorate the mansion or tag along on a dangerous quest without worrying about combat?</p>
+      <ul class="tight">
+        <li>Type <code>/ghost</code> to toggle <strong>Ghost Mode</strong> on or off.</li>
+        <li>While ghostly, monsters <strong>cannot hurt you</strong> (and you cannot hurt them), so builders and explorers can always play side by side!</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>More Secrets to Discover by Playing</h2>
+  <div class="callout callout-amber" style="margin-top: 6px;">
+    <div class="callout-title">We Won't Spoil Everything — Keep an Eye Out For:</div>
+    <ul class="tight">
+      <li><strong>Villages &amp; Factions:</strong> Meet settlements in the wilds that need a hero to protect them in exchange for rewards.</li>
+      <li><strong>Runes &amp; Crafting:</strong> Socket ancient Runes into gear with <code>/socket</code> and combine tech + magic recipes.</li>
+      <li><strong>Other Dimensions:</strong> Unlock portals and travel beyond the main world with <code>/dim</code>.</li>
+      <li><strong>Hidden Lore:</strong> Every world generates its own history — read books and inspect Legendary items to uncover it.</li>
+    </ul>
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound Player Manual — Combat, Loot &amp; Co-op</span>
+    <span>Page 5 of 6</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 6: SANCTUARY FUN & COMMANDS ==================== -->
+<div class="page">
+  <div class="page-header theme-purple">
+    <div>
+      <div class="sec-tag">Section 05</div>
+      <h1>Mansion Fun &amp; Command Cheat Sheet</h1>
+    </div>
+    <div class="pg-badge">Page 6</div>
+  </div>
+
+  <h2>Fun Things to Try Around the Sanctuary</h2>
+  <div class="grid-2" style="margin-bottom: 10px;">
+    <div class="card card-accent-teal">
+      <h3>Talking Pets</h3>
+      <p style="margin:0; font-size:9.3pt;">Adopt dogs, cats, birds, frogs, and snakes! Type <code>/spawn_pet</code> and <kbd>Right-Click</kbd> your pet to hear what they have to say.</p>
+    </div>
+    <div class="card card-accent-amber">
+      <h3>Monster Rancher</h3>
+      <p style="margin:0; font-size:9.3pt;">Raise, feed, and train your own companion monster right at the Sanctuary estate.</p>
+    </div>
+    <div class="card card-accent-purple">
+      <h3>Sky Obby (Parkour)</h3>
+      <p style="margin:0; font-size:9.3pt;">Ready for a jumping challenge? Type <code>/spawn_obby</code> to try the obstacle course and race for faster times.</p>
+    </div>
+    <div class="card card-accent-blue">
+      <h3>Gardening &amp; Factory</h3>
+      <p style="margin:0; font-size:9.3pt;">Grow crops in the courtyard and upgrade automated crafting machines to produce useful supplies.</p>
+    </div>
+  </div>
+
+  <h2>Handy Commands Cheat Sheet</h2>
+  <p style="font-size:9.5pt;">Press <kbd>T</kbd> to open chat, type any command below, and press <kbd>Enter</kbd>.</p>
+
+  <table class="clean">
+    <thead>
+      <tr>
+        <th style="width: 24%;">Command</th>
+        <th style="width: 26%;">What It Does</th>
+        <th style="width: 24%;">Command</th>
+        <th style="width: 26%;">What It Does</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>/sanctuary</code></td>
+        <td>Teleport home to the mansion</td>
+        <td><code>/recall</code></td>
+        <td>Warp home using Recall Stone</td>
+      </tr>
+      <tr>
+        <td><code>/stash</code></td>
+        <td>Auto-sort loot into your Vault</td>
+        <td><code>/nv</code></td>
+        <td>Toggle Night Vision on / off</td>
+      </tr>
+      <tr>
+        <td><code>/ghost</code></td>
+        <td>Toggle invulnerable Ghost Mode</td>
+        <td><code>/skill slam</code></td>
+        <td>Use Slam / <code>emp</code> / <code>nova</code></td>
+      </tr>
+      <tr>
+        <td><code>/spawn_pet</code></td>
+        <td>Summon a talking animal pet</td>
+        <td><code>/spawn_obby</code></td>
+        <td>Start the Sky Obby parkour</td>
+      </tr>
+      <tr>
+        <td><code>/socket</code></td>
+        <td>Socket a Rune into held gear</td>
+        <td><code>/dim</code></td>
+        <td>Travel to another dimension</td>
+      </tr>
+      <tr>
+        <td><code>/idea &lt;text&gt;</code></td>
+        <td>Save your own game idea note</td>
+        <td><code>/help</code></td>
+        <td>Show all available commands</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout callout-purple" style="margin-top: 8px;">
+    <div class="callout-title">Have an Idea for Relicbound?</div>
+    Find the <strong>Design Scribe</strong> inside the Sanctuary (or type <code>/idea</code> followed by your idea in chat). Your notes are saved right into the game's idea log so new features can be built from them!
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound Player Manual — Activities &amp; Commands</span>
+    <span>Page 6 of 6</span>
+  </div>
+</div>
+
+</body>
+</html>
