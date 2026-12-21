@@ -762,3 +762,7 @@ dofile(core.get_modpath(modname) .. "/sanctuary.lua")
 -- Vault traps & locked relic chests (Milestone M42).
 local modpath = core.get_modpath(modname)
 dofile(modpath .. "/traps.lua")
+
+-- M44: Interactive Vault Terminal Hacking (Fallout) — wires an
+-- on_rightclick formspec onto craftler_structures:console.
+dofile(modpath .. "/hacking.lua")

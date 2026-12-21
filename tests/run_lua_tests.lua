@@ -304,6 +304,7 @@ local registered_biomes = {}
 local registered_decorations = {}
 local field_callbacks = {}
 local mod_storage_data = {}
+local node_meta_cache = {}
 local content_ids_map = {air = 0}
 local next_content_id = 1
 
@@ -401,7 +402,18 @@ core = {
 			end,
 		}
 	end,
-	get_meta = function(_pos) return make_meta() end,
+	-- Per-position node meta cache (like real Luanti) so mods that persist
+	-- state in node meta (e.g. M44 terminal hacking) work under tests.
+	get_meta = function(pos)
+		local key = "meta:"
+		if type(pos) == "table" then
+			key = key .. tostring(pos.x) .. "," .. tostring(pos.y)
+				.. "," .. tostring(pos.z)
+		end
+		node_meta_cache[key] = node_meta_cache[key] or make_meta()
+		return node_meta_cache[key]
+	end,
+	find_nodes_in_area = function() return {} end,
 	register_alias = function() end,
 	register_biome = function(def) registered_biomes[#registered_biomes + 1] = def end,
 	register_decoration = function(def) registered_decorations[#registered_decorations + 1] = def end,
@@ -431,6 +443,11 @@ core = {
 	register_on_joinplayer = function() end,
 	register_on_newplayer = function() end,
 	register_on_generated = function() end,
+	override_item = function(name, def)
+		local existing = core.registered_nodes[name]
+		if not existing then return end
+		for k, v in pairs(def or {}) do existing[k] = v end
+	end,
 	register_on_player_receive_fields = function(fn) field_callbacks[#field_callbacks + 1] = fn end,
 	register_globalstep = function() end,
 
@@ -2022,6 +2039,156 @@ do
 	craftler_rpg.add_xp("buffed", 20) -- floor(20 * 1.15) = 23
 	assert(craftler_rpg.get_stats(players["buffed"]).xp == 23,
 		"rpg: add_xp applies the +15% Well-Rested XP bonus")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST M44: Terminal Hacking & Field Radio (Fallout)
+-- ---------------------------------------------------------------------------
+do
+	-- --- Field Radio -------------------------------------------------------
+	assert(core.registered_items["craftler_core:field_radio"]
+		and core.registered_items["craftler_core:field_radio"].inventory_image,
+		"M44: craftler_core:field_radio craftitem registered with texture")
+	local radio_def = core.registered_items["craftler_core:field_radio"]
+	assert(type(radio_def.on_use) == "function"
+		and type(radio_def.on_secondary_use) == "function",
+		"M44: field_radio wires on_use & on_secondary_use")
+
+	local radio_recipe = false
+	for _, rec in ipairs(craft_recipes) do
+		if rec.output == "craftler_core:field_radio" then
+			local scrap, glow = 0, 0
+			for _, item in ipairs(rec.recipe or {}) do
+				if item == "craftler_core:scrap" then scrap = scrap + 1
+				elseif item == "craftler_structures:glow_core" then glow = 1 end
+			end
+			if scrap == 3 and glow == 1 then radio_recipe = true end
+		end
+	end
+	assert(radio_recipe, "M44: field_radio crafted from 3 scrap + 1 glow_core")
+
+	-- Quick-Action Menu exposes a Field Radio button.
+	assert(registered_commands["radio"]
+		and type(registered_commands["radio"].func) == "function",
+		"M44: /radio chat command registered")
+	players["radioman"] = make_player("radioman")
+	local broadcast = craftler_core.radio_broadcast(players["radioman"])
+	assert(type(broadcast) == "string" and #broadcast > 0,
+		"M44: radio_broadcast returns non-empty broadcast text")
+	assert(broadcast:find("STANDING", 1, true),
+		"M44: broadcast includes faction standing news")
+	assert(broadcast:find("Uncharted", 1, true)
+		and broadcast:match("%(%-?%d+, %-?%d+, %-?%d+%)"),
+		"M44: broadcast includes ruin coordinates")
+	-- on_use shows the formspec + chat without consuming the radio.
+	chat_log = {}
+	local radio_stack = ItemStack("craftler_core:field_radio")
+	assert(radio_def.on_use(radio_stack, players["radioman"]):get_name()
+		== "craftler_core:field_radio",
+		"M44: field_radio on_use keeps the item")
+	local broadcast_sent = false
+	for _, entry in ipairs(chat_log) do
+		if entry[1] == "radioman" and entry[2]:find("FIELD RADIO", 1, true)
+			then broadcast_sent = true end
+	end
+	assert(broadcast_sent, "M44: using the radio chats the live broadcast")
+
+	-- --- Vault Terminal Hacking --------------------------------------------
+	local console_def = core.registered_nodes["craftler_structures:console"]
+	assert(console_def and type(console_def.on_rightclick) == "function",
+		"M44: console terminal is right-click interactive")
+	assert(type(craftler_structures.open_terminal) == "function"
+		and type(craftler_structures.hack_terminal) == "function",
+		"M44: open_terminal & hack_terminal APIs exposed")
+
+	local term_pos = {x = 100, y = -12, z = 7}
+
+	-- Wrong guess -> likeness hint with exact letter-position matches shown.
+	players["hacker"] = make_player("hacker")
+	local hacker = players["hacker"]
+	local meta = core.get_meta(term_pos)
+	meta:set_string("hack_secret", "RELIC")
+	local ok, msg = craftler_structures.hack_terminal(term_pos, hacker, "RUNES")
+	assert(ok == false and type(msg) == "string"
+		and msg:find("Likeness R????", 1) ~= nil,
+		"M44: wrong guess returns a likeness hint: " .. tostring(msg))
+	-- RELIC vs RUNES shares only slot 1 ('R') => exact readout "R????".
+
+	-- Right guess -> unlock, +45 XP, +4 scrap, Chronicle secret revealed.
+	players["cryptobot"] = make_player("cryptobot")
+	local bot = players["cryptobot"]
+	local tpos2 = {x = 200, y = -12, z = 7}
+	core.get_meta(tpos2):set_string("hack_secret", "RUNES")
+	chat_log = {}
+	ok, msg = craftler_structures.hack_terminal(tpos2, bot, "runes")
+	assert(ok == true and type(msg) == "string"
+		and msg:find("ACCESS GRANTED", 1, true)
+		and msg:find("%+45 XP", 1),
+		"M44: correct guess unlocks with +45 XP reward message")
+	assert(craftler_rpg.get_stats(bot).xp == 45,
+		"M44: successful hack grants exactly +45 XP")
+	assert(bot:get_inventory():contains_item("main",
+		"craftler_core:scrap 4"),
+		"M44: successful hack grants +4 scrap")
+	assert(msg:find("Chronicle decrypt", 1, true),
+		"M44: successful hack reveals a Chronicle secret")
+
+	-- Traps within 12 blocks get disabled by the hack surge.
+	local swap_hits = 0
+	local saved_find = core.find_nodes_in_area
+	local saved_swap = core.swap_node
+	core.find_nodes_in_area = function(_minp, maxp, names)
+		assert(maxp.x - _minp.x >= 24, "M44: trap sweep spans 12+ blocks")
+		assert(#names == 2, "M44: sweep targets shock & dart traps")
+		return {{x = 305, y = -12, z = 7}}
+	end
+	core.swap_node = function() swap_hits = swap_hits + 1 end
+	players["trapless"] = make_player("trapless")
+	local tpos3 = {x = 300, y = -12, z = 7}
+	core.get_meta(tpos3):set_string("hack_secret", "SPARK")
+	ok = craftler_structures.hack_terminal(tpos3,
+		players["trapless"], "SPARK")
+	core.find_nodes_in_area = saved_find
+	core.swap_node = saved_swap
+	assert(ok == true and swap_hits >= 1,
+		"M44: hack disables nearby shock/dart traps")
+
+	-- Tech >= 3 one-click bypass unlocks instantly.
+	players["techie"] = make_player("techie")
+	players["techie"]:get_meta():set_int("tech", 5)
+	local tpos4 = {x = 400, y = -12, z = 7}
+	ok, msg = craftler_structures.bypass_terminal(tpos4,
+		players["techie"])
+	assert(ok == true and msg:find("Tech Bypass", 1, true),
+		"M44: Tech >= 3 bypass unlocks the terminal")
+	-- Low-tech player is refused.
+	players["rookie2"] = make_player("rookie2")
+	local tpos5 = {x = 500, y = -12, z = 7}
+	ok = craftler_structures.bypass_terminal(tpos5, players["rookie2"])
+	assert(ok == false, "M44: bypass refused for Tech < 3")
+
+	-- Already-hacked terminal is rejected.
+	ok, msg = craftler_structures.hack_terminal(tpos4,
+		players["techie"], "VAULT")
+	assert(ok == false and msg:find("already been cracked", 1, true),
+		"M44: re-hacking a cracked terminal is rejected")
+
+	-- Console right-click opens the hacking formspec (mock show_formspec)
+	-- on a fresh terminal without burning any guesses.
+	local tpos6 = {x = 600, y = -12, z = 7}
+	core.get_meta(tpos6):set_string("hack_secret", "RUNES")
+	console_def.on_rightclick(tpos6, nil, hacker)
+	assert(core.get_meta(tpos6):get_int("hack_guesses") == 0,
+		"M44: opening a terminal does not burn guesses by itself")
+	-- A wrong click-guess via the formspec field handler burns one attempt.
+	local fields_ok = false
+	for _, fn in ipairs(field_callbacks) do
+		if pcall(fn, hacker, "craftler_structures:terminal", {hack_RELIC = "Button"}) then
+			fields_ok = true
+		end
+	end
+	assert(fields_ok and core.get_meta(tpos6):get_int("hack_guesses") == 1,
+		"M44: formspec field handler dispatches word-guess attempts")
 end
 
 -- ---------------------------------------------------------------------------

@@ -66,6 +66,7 @@ local BUTTON_COMMANDS = {
 	{btn = "btn_wings",    cmd = "mansion_build", param = "help"},
 	{btn = "btn_pet",      cmd = "spawn_pet",     param = ""},
 	{btn = "btn_obby",     cmd = "spawn_obby",    param = ""},
+	{btn = "btn_radio",    cmd = "radio",         param = ""},
 }
 
 ---Open the Z quick-action menu for a player.

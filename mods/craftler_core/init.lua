@@ -1125,3 +1125,6 @@ dofile(modpath .. "/quickmenu.lua")
 
 -- M43: Wilderness Campfires & Well-Rested Buff ------------------------------
 dofile(modpath .. "/campfire.lua")
+
+-- M44: Field Radio (Fallout) — craftable broadcast item + /radio shortcut ---
+dofile(modpath .. "/radio.lua")
