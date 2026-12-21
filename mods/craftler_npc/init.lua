@@ -31,6 +31,10 @@ craftler_npc = {
 	http_api = http_api,
 }
 
+-- M49: wandering trade caravans & escort events (adds CARAVAN_STOCK,
+-- caravan entities, and the spawn/buy/escort API on craftler_npc).
+dofile(modpath .. "/caravans.lua")
+
 -- Voice bridge (local TTS/STT) -------------------------------------------------
 
 local voice_enabled = core.settings:get_bool("craftler_npc.voice_enabled", false)

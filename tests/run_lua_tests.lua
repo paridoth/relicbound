@@ -1175,6 +1175,79 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST 15b (M49): Wandering Trade Caravans & Escort Events
+-- ---------------------------------------------------------------------------
+do
+	-- Entity registration.
+	assert(core.registered_entities["craftler_npc:caravan_merchant"],
+		"npc: caravan_merchant entity registered")
+	assert(core.registered_entities["craftler_npc:caravan_guard"],
+		"npc: caravan_guard entity registered")
+
+	-- Stock catalogue: exactly 4 rare wares, priced in scrap.
+	local stock_count = 0
+	for key, def in pairs(craftler_npc.CARAVAN_STOCK) do
+		stock_count = stock_count + 1
+		assert(type(def.item) == "string" and type(def.scrap) == "number",
+			"npc: CARAVAN_STOCK entry malformed for " .. key)
+	end
+	assert(stock_count == 4, "npc: CARAVAN_STOCK has exactly 4 wares")
+	assert(craftler_npc.CARAVAN_STOCK.rune_aether.item == "craftler_rpg:rune_arcane"
+		and craftler_npc.CARAVAN_STOCK.lockpick_bundle.item
+			== "craftler_structures:scrap_lockpick"
+		and craftler_npc.CARAVAN_STOCK.rad_pack.item == "craftler_core:rad_away"
+		and craftler_npc.CARAVAN_STOCK.relic_token.item
+			== "craftler_structures:relic_token",
+		"npc: caravan wares map to real items")
+
+	-- spawn_caravan API surface.
+	assert(type(craftler_npc.spawn_caravan) == "function",
+		"npc: spawn_caravan API exposed")
+	local caravan = craftler_npc.spawn_caravan({x = 0, y = 1, z = 0})
+	assert(type(caravan) == "table", "npc: spawn_caravan returns a table")
+
+	-- caravan_buy: fails without scrap, succeeds with it.
+	players["caravaneer"] = make_player("caravaneer")
+	local buy_ok, buy_err = craftler_npc.caravan_buy(players["caravaneer"],
+		"rune_aether")
+	assert(buy_ok == false and type(buy_err) == "string",
+		"npc: caravan_buy fails without scrap")
+	players["caravaneer"]:get_inventory():add_item("main", "craftler_core:scrap 8")
+	local ok2, msg2 = craftler_npc.caravan_buy(players["caravaneer"], "rune_aether")
+	assert(ok2 == true and type(msg2) == "string",
+		"npc: caravan_buy succeeds with scrap")
+	assert(players["caravaneer"]:get_inventory()
+		:contains_item("main", "craftler_rpg:rune_arcane 1"),
+		"npc: caravan purchase grants the rune item")
+	assert(not players["caravaneer"]:get_inventory()
+		:contains_item("main", "craftler_core:scrap 8"),
+		"npc: caravan purchase consumes scrap")
+	local bad_buy = craftler_npc.caravan_buy(players["caravaneer"], "no_such_ware")
+	assert(bad_buy == false, "npc: unknown ware rejected by caravan_buy")
+
+	-- Escort event: start + complete grants XP & scrap.
+	players["escorter"] = make_player("escorter")
+	local e_ok = craftler_npc.start_escort(players["escorter"])
+	assert(e_ok == true, "npc: start_escort succeeds")
+	local dup_start = craftler_npc.start_escort(players["escorter"])
+	assert(dup_start == false, "npc: double escort rejected while active")
+	local c_ok, c_msg = craftler_npc.complete_escort(players["escorter"])
+	assert(c_ok == true and type(c_msg) == "string",
+		"npc: complete_escort succeeds on an active escort")
+	assert(players["escorter"]:get_meta():get_int("xp") >= 80,
+		"npc: escort completion awards +80 XP")
+	assert(players["escorter"]:get_inventory()
+		:contains_item("main", "craftler_core:scrap 10"),
+		"npc: escort completion awards +10 scrap")
+	local no_escort = craftler_npc.complete_escort(players["escorter"])
+	assert(no_escort == false, "npc: complete_escort fails without active escort")
+
+	-- /spawn_caravan chat command registered.
+	assert(registered_commands and registered_commands["spawn_caravan"],
+		"npc: /spawn_caravan chat command registered")
+end
+
+-- ---------------------------------------------------------------------------
 -- TEST 15 (M36): Recall Stone & Town Portal Scrolls
 -- ---------------------------------------------------------------------------
 do
