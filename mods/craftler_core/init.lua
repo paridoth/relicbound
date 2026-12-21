@@ -435,7 +435,20 @@ local function nv_place_light(player)
 	end
 end
 
--- Throttled globalstep: follow players who move while night vision is on.
+-- Minecraft/Optifine-style holdable light: any wielded item whose definition
+-- has a positive light_source (e.g. craftler_structures:lantern, glow_core,
+-- rad_crystal, neon_sign) counts as a light source.
+local function is_holding_light(player)
+	local stack = player:get_wielded_item()
+	if not stack or stack:is_empty() then return false end
+	local name = stack:get_name()
+	local def = core.registered_items[name]
+		or (core.registered_nodes and core.registered_nodes[name])
+	return def ~= nil and (def.light_source or 0) > 0
+end
+
+-- Throttled globalstep: follow players who move while night vision is on or
+-- they are holding a light-emitting item.
 local nv_timer = 0.0
 
 core.register_globalstep(function(dtime)
@@ -444,9 +457,11 @@ core.register_globalstep(function(dtime)
 	nv_timer = 0
 	for _, player in ipairs(core.get_connected_players()) do
 		local st = nv_state[player:get_player_name()]
-		if st and st.enabled then
+		if (st and st.enabled) or is_holding_light(player) then
 			nv_remove_light(player)
 			nv_place_light(player)
+		else
+			nv_remove_light(player)
 		end
 	end
 end)
