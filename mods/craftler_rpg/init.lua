@@ -535,5 +535,6 @@ dofile(modpath .. "/loot.lua")
 dofile(modpath .. "/enemies.lua")
 dofile(modpath .. "/sockets.lua")
 dofile(modpath .. "/synergy.lua")
+dofile(modpath .. "/forge.lua")
 
 core.log("action", "craftler_rpg loaded from " .. modpath)

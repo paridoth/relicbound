@@ -224,11 +224,58 @@ local function make_player(name)
 	function p:get_pos() return self.pos end
 	function p:set_pos(pos) self.pos = pos end
 	function p:get_meta() return self.meta end
+	-- List-based main inventory (mocks add/get/contains/remove by name+count).
 	function p:get_inventory()
+		if not self._inv_lists then self._inv_lists = {main = {}} end
+		local lists = self._inv_lists
 		return {
-			add_item = function(_, _, stack) table.insert(p.inv_items, stack) end,
+			add_item = function(_, list, stack)
+				lists[list] = lists[list] or {}
+				table.insert(lists[list], type(stack) == "string"
+					and ItemStack(stack) or stack)
+			end,
+			get_list = function(_, list)
+				local out = {}
+				if lists[list] then
+					for i, v in ipairs(lists[list]) do out[i] = v end
+				end
+				return out
+			end,
 			room_for_item = function() return true end,
+			contains_item = function(_, list, itemstring)
+				local name, count = tostring(itemstring):match("^(%S+)%s+(%d+)$")
+				if not name then name, count = itemstring, 1 end
+				count = tonumber(count) or 1
+				local have = 0
+				for _, st in ipairs(lists[list] or {}) do
+					if st:get_name() == name then have = have + st:get_count() end
+				end
+				return have >= count
+			end,
+			remove_item = function(_, list, itemstring)
+				local name, count = tostring(itemstring):match("^(%S+)%s+(%d+)$")
+				if not name then name, count = itemstring, 1 end
+				count = tonumber(count) or 1
+				local removed = 0
+				local keep = {}
+				for _, st in ipairs(lists[list] or {}) do
+					if st:get_name() == name and removed < count then
+						local take = math.min(st:get_count(), count - removed)
+						st:set_count(st:get_count() - take)
+						removed = removed + take
+					end
+					if st:get_name() ~= "" then keep[#keep + 1] = st end
+				end
+				lists[list] = keep
+				return removed > 0 and ItemStack(name .. " " .. removed) or nil
+			end,
 		}
+	end
+	function p:get_wielded_item()
+		return self._wielded or ItemStack("")
+	end
+	function p:set_wielded_item(stack)
+		self._wielded = (stack and not stack:is_empty()) and stack or nil
 	end
 	function p:get_look_dir() return {x = 0, y = 0, z = 1} end
 	function p:set_look_horizontal() end
@@ -1330,6 +1377,127 @@ do
 	assert(fs and fs:find("Set Bonus:", 1, true)
 		and fs:find("Scavenger's Fortitude", 1, true),
 		"character tab: formspec displays the active set bonus")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 18 (M39): Relic Forge — node, /forge command, reforge/recharge/fuse
+-- ---------------------------------------------------------------------------
+do
+	-- Registration surface.
+	local forge = core.registered_nodes["craftler_rpg:relic_forge"]
+	assert(forge and type(forge.on_rightclick) == "function"
+		and forge.tiles[1] == "craftler_tech_bench.png",
+		"forge: relic_forge node registered with a right-click UI")
+	local recipe_ok = false
+	for _, rec in ipairs(craft_recipes) do
+		if rec.output == "craftler_rpg:relic_forge" then recipe_ok = true end
+	end
+	assert(recipe_ok, "forge: relic_forge crafting recipe registered")
+	assert(registered_commands["forge"], "forge: /forge chatcommand registered")
+	assert(type(craftler_rpg.forge_reforge) == "function"
+		and type(craftler_rpg.forge_recharge) == "function"
+		and type(craftler_rpg.forge_fuse) == "function",
+		"forge: exposes forge_reforge / forge_recharge / forge_fuse APIs")
+
+	-- Reforge: needs a wielded weapon + 6 scrap.
+	players["smith"] = make_player("smith")
+	local smith = players["smith"]
+	local blade = ItemStack("craftler_rpg:rune_blade")
+	blade:get_meta():set_string("rarity", "Common")
+	smith:set_wielded_item(blade)
+	local ok, err = craftler_rpg.forge_reforge(smith)
+	assert(not ok and tostring(err):find("scrap", 1, true),
+		"forge: reforge fails without scrap")
+	smith:get_inventory():add_item("main", "craftler_core:scrap 6")
+	ok, err = craftler_rpg.forge_reforge(smith)
+	assert(ok, "forge: reforge succeeds with 6 scrap: " .. tostring(err))
+	assert(not smith:get_inventory():contains_item("main",
+		"craftler_core:scrap 6"), "forge: no scrap left after reforge")
+	local wmeta = smith:get_wielded_item():get_meta()
+	local rarity = wmeta:get_string("rarity")
+	assert(rarity == "Common" or rarity == "Uncommon"
+		or rarity == "Rare" or rarity == "Legendary",
+		"forge: reforge yields a valid rarity, got " .. tostring(rarity))
+	assert(wmeta:get_int("max_uses") > 0
+		and wmeta:get_string("description"):match("^%[") ~= nil,
+		"forge: reforged weapon keeps valid meta + description")
+	if rarity == "Rare" or rarity == "Legendary" then
+		assert(wmeta:get_string("affix_prefix") ~= ""
+			and wmeta:get_string("affix_suffix") ~= "",
+			"forge: Rare+ reforge rolls both affixes")
+	end
+
+	-- Recharge: needs 4 scrap + 1 rad crystal, halves wear.
+	players["charger"] = make_player("charger")
+	local charger = players["charger"]
+	local gun = ItemStack("craftler_rpg:scrap_rifle")
+	gun:get_meta():set_string("rarity", "Rare")
+	gun:set_wear(2000)
+	charger:set_wielded_item(gun)
+	ok, err = craftler_rpg.forge_recharge(charger)
+	assert(not ok and tostring(err):find("scrap", 1, true),
+		"forge: recharge fails without materials")
+	charger:get_inventory():add_item("main", "craftler_core:scrap 4")
+	ok, err = craftler_rpg.forge_recharge(charger)
+	assert(not ok and tostring(err):find("crystal", 1, true),
+		"forge: recharge fails without a rad crystal")
+	charger:get_inventory():add_item("main", "craftler_core:rad_crystal")
+	ok, err = craftler_rpg.forge_recharge(charger)
+	assert(ok, "forge: recharge succeeds with 4 scrap + 1 crystal: " .. tostring(err))
+	assert(charger:get_wielded_item():get_wear() == 1000,
+		"forge: recharge halves weapon wear (2000 -> 1000)")
+	charger:get_inventory():add_item("main", "craftler_core:scrap 6")
+	charger:get_inventory():add_item("main", "craftler_core:rad_crystal 3")
+	ok, err = craftler_rpg.forge_recharge(charger)
+	assert(ok and charger:get_wielded_item():get_wear() == 500,
+		"forge: recharge halves wear again (1000 -> 500)")
+
+	-- Fuse: 3 Common weapons -> 1 guaranteed Rare+ weapon.
+	players["fusionist"] = make_player("fusionist")
+	local fusionist = players["fusionist"]
+	ok, err = craftler_rpg.forge_fuse(fusionist)
+	assert(not ok and tostring(err):find("3", 1, true),
+		"forge: fuse fails with no Common weapons")
+	for i = 1, 2 do
+		local common = ItemStack("craftler_rpg:rune_blade")
+		common:get_meta():set_string("rarity", "Common")
+		fusionist:get_inventory():add_item("main", common)
+	end
+	ok, err = craftler_rpg.forge_fuse(fusionist)
+	assert(not ok, "forge: fuse fails with only 2 Common weapons")
+	for i = 1, 3 do
+		local common = ItemStack("craftler_rpg:rune_blade")
+		common:get_meta():set_string("rarity", "Common")
+		fusionist:get_inventory():add_item("main", common)
+	end
+	math.randomseed(391)
+	ok, err = craftler_rpg.forge_fuse(fusionist)
+	assert(ok, "forge: fuse succeeds with 3 Common weapons: " .. tostring(err))
+	local found_relic = false
+	for _, stack in ipairs(fusionist:get_inventory():get_list("main")) do
+		local meta = stack:get_meta()
+		if meta:get_string("rarity") == "Rare"
+			or meta:get_string("rarity") == "Legendary" then
+			found_relic = true
+			assert(meta:get_string("affix_prefix") ~= "",
+				"forge: fused relic carries affixes")
+		end
+	end
+	assert(found_relic, "forge: fuse grants a Rare+ weapon")
+	local common_left = 0
+	for _, stack in ipairs(fusionist:get_inventory():get_list("main")) do
+		if stack:get_name() == "craftler_rpg:rune_blade"
+				and stack:get_meta():get_string("rarity") == "Common" then
+			common_left = common_left + 1
+		end
+	end
+	assert(common_left == 0,
+		"forge: the 3 Common weapons were consumed")
+
+	-- /forge command dispatches to the transmutation APIs.
+	local ok2, msg = registered_commands["forge"].func("fusionist", "fuse")
+	assert(type(msg) == "string" and #msg > 0,
+		"forge: /forge returns a message")
 end
 
 -- ---------------------------------------------------------------------------
