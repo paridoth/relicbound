@@ -232,7 +232,18 @@ local function make_player(name)
 	end
 	function p:get_look_dir() return {x = 0, y = 0, z = 1} end
 	function p:set_look_horizontal() end
-	function p:set_physics_override() end
+	-- Physics override: stores speed/jump/gravity so set-bonus helpers work.
+	function p:get_physics_override()
+		return {
+			speed = self._phys and self._phys.speed or 1.0,
+			jump = self._phys and self._phys.jump or 1.0,
+			gravity = self._phys and self._phys.gravity or 1.0,
+		}
+	end
+	function p:set_physics_override(o)
+		self._phys = self._phys or {}
+		for k, v in pairs(o or {}) do self._phys[k] = v end
+	end
 	function p:hud_add() return 1 end
 	function p:hud_change() end
 	return p
@@ -376,7 +387,8 @@ core = {
 -- sfinv / mobs stubs --------------------------------------------------------------------
 sfinv = {
 	pages = {},
-	register_page = function(_, name, def) sfinv.pages[name] = def end,
+	-- Real sfinv API is register_page(name, def) — no self argument.
+	register_page = function(name, def) sfinv.pages[name] = def end,
 	make_formspec = function(_, _, fs) return "size[9.4,10]" .. (fs or "") end,
 	set_player_inventory_formspec = function() end,
 	set_page = function() end,
@@ -1239,6 +1251,85 @@ do
 	assert(broke_affixed_at ~= nil
 		and broke_affixed_at >= broke_plain_at + 8,
 		"rpg: Overclocked affix (+10 uses) stretches durability ~10 hits")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 17 (M38): 3-piece armor set bonuses
+-- ---------------------------------------------------------------------------
+do
+	assert(type(craftler_rpg.ARMOR_SET_BONUSES) == "table"
+		and craftler_rpg.ARMOR_SET_BONUSES.scrap
+		and craftler_rpg.ARMOR_SET_BONUSES.vault
+		and craftler_rpg.ARMOR_SET_BONUSES.rune,
+		"rpg: exposes ARMOR_SET_BONUSES for all 3 sets")
+	assert(type(craftler_rpg.get_active_set_bonus) == "function",
+		"rpg: exposes get_active_set_bonus(player)")
+
+	local function wear_piece(player, item_name)
+		local stack = ItemStack(item_name)
+		local def = core.registered_items[item_name]
+		assert(def and def.on_use, "armor item registered: " .. item_name)
+		def.on_use(stack, player)
+	end
+	local function wear_set(player, set)
+		wear_piece(player, "craftler_rpg:armor_" .. set .. "_helmet")
+		wear_piece(player, "craftler_rpg:armor_" .. set .. "_chest")
+		wear_piece(player, "craftler_rpg:armor_" .. set .. "_boots")
+	end
+
+	-- Scrap Set 3/3: Scavenger's Fortitude (+4 armor, +15% scrap drops).
+	players["scrapset"] = make_player("scrapset")
+	wear_set(players["scrapset"], "scrap")
+	local sb = craftler_rpg.get_active_set_bonus(players["scrapset"])
+	assert(sb and sb.id == "scrap", "set bonus: scrap 3/3 activates the Scrap set")
+	assert(sb.name == "Scavenger's Fortitude",
+		"set bonus: scrap set is named Scavenger's Fortitude")
+	assert(sb.bonus_armor == 4 and sb.scrap_bonus_pct == 15,
+		"set bonus: +4 bonus armor & +15% scrap drops")
+	-- Scrap pieces total 5+7+4 = 16 base armor; the set adds +4.
+	assert(craftler_rpg.get_total_armor(players["scrapset"]) == 20,
+		"set bonus: get_total_armor includes the +4 scrap set bonus")
+
+	-- Vault Tech Set 3/3: Servo Overdrive (+20% speed, +2 ranged dmg).
+	players["vaultset"] = make_player("vaultset")
+	wear_set(players["vaultset"], "vault")
+	local vb = craftler_rpg.get_active_set_bonus(players["vaultset"])
+	assert(vb and vb.id == "vault"
+		and vb.name == "Servo Overdrive", "set bonus: vault 3/3 activates")
+	assert(math.abs((vb.speed_mult or 0) - 1.2) < 0.001
+		and vb.ranged_dmg_bonus == 2,
+		"set bonus: Servo Overdrive grants speed_mult 1.2 & +2 ranged dmg")
+
+	-- Rune Set 3/3: Aether Regeneration (+1 HP / 5s, -2s skill cooldowns).
+	players["runserset"] = make_player("runserset")
+	wear_set(players["runserset"], "rune")
+	local rb = craftler_rpg.get_active_set_bonus(players["runserset"])
+	assert(rb and rb.id == "rune"
+		and rb.name == "Aether Regeneration", "set bonus: rune 3/3 activates")
+	assert(rb.regen_hp == 1 and rb.cooldown_reduction == 2,
+		"set bonus: Aether Regeneration grants regen_hp 1 & -2s cooldowns")
+
+	-- Fewer than 3 matching pieces → no set bonus.
+	players["mixed"] = make_player("mixed")
+	wear_piece(players["mixed"], "craftler_rpg:armor_scrap_helmet")
+	wear_piece(players["mixed"], "craftler_rpg:armor_scrap_boots")
+	assert(craftler_rpg.get_active_set_bonus(players["mixed"]) == nil,
+		"set bonus: 2/3 scrap pieces grant no set bonus")
+	players["half"] = make_player("half")
+	wear_piece(players["half"], "craftler_rpg:armor_scrap_helmet")
+	assert(craftler_rpg.get_active_set_bonus(players["half"]) == nil,
+		"set bonus: 1/3 pieces grant no set bonus")
+	players["bare"] = make_player("bare")
+	assert(craftler_rpg.get_active_set_bonus(players["bare"]) == nil,
+		"set bonus: no armor grants no set bonus")
+
+	-- Character tab formspec shows the active Set Bonus.
+	local page = sfinv.pages["craftler_rpg:character"]
+	assert(page, "sfinv: character page registered")
+	local fs = page.get(page, players["scrapset"], {})
+	assert(fs and fs:find("Set Bonus:", 1, true)
+		and fs:find("Scavenger's Fortitude", 1, true),
+		"character tab: formspec displays the active set bonus")
 end
 
 -- ---------------------------------------------------------------------------

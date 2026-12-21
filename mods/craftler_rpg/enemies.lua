@@ -89,6 +89,15 @@ local function on_enemy_die(key, def, self)
 		if craftler_quests and craftler_quests.on_enemy_killed then
 			craftler_quests.on_enemy_killed(name, "craftler_rpg:" .. key)
 		end
+		-- Scavenger's Fortitude set bonus (Scrap 3/3): +15% chance for an
+		-- extra scrap drop on kill.
+		if rpg.get_active_set_bonus then
+			local set_bonus = rpg.get_active_set_bonus(nearest)
+			if set_bonus and (set_bonus.scrap_bonus_pct or 0) > 0
+					and math.random(100) < set_bonus.scrap_bonus_pct then
+				core.add_item(pos, "craftler_core:scrap") -- luacheck: ignore
+			end
+		end
 	end
 
 	-- Occasionally drop rolled loot, socketable runes, or a Monster Core.

@@ -195,17 +195,23 @@ sfinv.register_page("craftler_rpg:character", {
 				return (meta_desc ~= "" and meta_desc:match("^([^\n]+)"))
 					or (reg and reg.description) or stack:get_name()
 			end
+			local set_bonus = rpg.get_active_set_bonus
+				and rpg.get_active_set_bonus(player)
+			local set_text = set_bonus
+				and (set_bonus.name .. " — " .. set_bonus.desc) or "(none)"
 			fs = fs .. ("\nlabel[4.3,1.2;== Equipment ==]"
 				.. "\nlabel[4.3,2.0;Head: %s]"
 				.. "\nlabel[4.3,2.8;Chest: %s]"
 				.. "\nlabel[4.3,3.6;Boots: %s]"
 				.. "\nlabel[4.3,4.4;Total Armor: %d]"
+				.. "\nlabel[4.3,5.2;Set Bonus: %s]"
 				.. "\nlabel[0.5,6.9;Active Skills: /skill slam | emp | nova]"
 				.. "\nlabel[0.5,7.5;Rune Socketing: wield weapon + /socket]"):format(
 				core.formspec_escape(equip_label("head")),
 				core.formspec_escape(equip_label("chest")),
 				core.formspec_escape(equip_label("boots")),
-				rpg.get_total_armor(player))
+				rpg.get_total_armor(player),
+				core.formspec_escape(set_text))
 		end
 
 		return sfinv.make_formspec(player, context, fs, false)
@@ -445,6 +451,14 @@ local function fire_bolt(itemstack, player)
 	if itemstack and TECH_WEAPONS[itemstack:get_name()]
 			and rpg.is_overcharged and rpg.is_overcharged(name) then
 		dmg = dmg + 3
+	end
+	-- Servo Overdrive set bonus (Vault Tech 3/3): +2 ranged damage.
+	if itemstack and RANGED_WEAPONS[itemstack:get_name()]
+			and rpg.get_active_set_bonus then
+		local set_bonus = rpg.get_active_set_bonus(player)
+		if set_bonus and set_bonus.ranged_dmg_bonus then
+			dmg = dmg + set_bonus.ranged_dmg_bonus
+		end
 	end
 	-- Arcane Capacitor: magic shots splash lightning on impact.
 	local splash = (rpg.get_magic_splash and rpg.get_magic_splash(name)) or 0

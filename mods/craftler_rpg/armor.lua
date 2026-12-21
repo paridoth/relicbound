@@ -131,8 +131,149 @@ local function equip(user, itemstack)
 		and equipped_copy:get_meta():get_int("bonus_armor")) or 0
 	core.chat_send_player(user:get_player_name(),
 		("[RPG] Equipped %s (+%d armor)."):format(def.desc, def.armor + bonus))
+
+	-- Refresh the M38 set-bonus speed boost immediately (globalstep also
+	-- re-syncs it) so equip/unequip changes apply without lag.
+	rpg.refresh_set_speed(user)
 	return itemstack
 end
+
+-- ---------------------------------------------------------------------------
+-- Milestone M38: 3-piece armor set bonuses
+-- ---------------------------------------------------------------------------
+
+---Set bonus definitions, keyed by armor set id. A set activates when the
+---player wears all 3 matching pieces (head/chest/boots).
+rpg.ARMOR_SET_BONUSES = {
+	scrap = {
+		id = "scrap",
+		name = "Scavenger's Fortitude",
+		desc = "+4 armor & +15% scrap drops",
+		bonus_armor = 4,
+		scrap_bonus_pct = 15,
+	},
+	vault = {
+		id = "vault",
+		name = "Servo Overdrive",
+		desc = "+20% movement speed & +2 ranged damage",
+		speed_mult = 1.2,
+		ranged_dmg_bonus = 2,
+	},
+	rune = {
+		id = "rune",
+		name = "Aether Regeneration",
+		desc = "+1 HP every 5s & -2s skill cooldowns",
+		regen_hp = 1,
+		cooldown_reduction = 2,
+	},
+}
+
+---Set id ("scrap"/"vault"/"rune") for an armor item name, or nil.
+---(Lua 5.1 patterns lack alternation, so match against the set keys.)
+local function set_of_item(item_name)
+	local n = tostring(item_name)
+	for set in pairs(rpg.ARMOR_SET_BONUSES) do
+		if n:find("^craftler_rpg:armor_" .. set .. "_") then return set end
+	end
+	return nil
+end
+
+---Returns the active 3-piece set bonus for a player (a copy of the matching
+---rpg.ARMOR_SET_BONUSES entry) or nil when no set is complete.
+function rpg.get_active_set_bonus(player)
+	local counts = {}
+	for _, stack in pairs(rpg.get_equipped(player)) do
+		if stack and not (stack.is_empty and stack:is_empty())
+				and stack:get_name() ~= "" then
+			local set = set_of_item(stack:get_name())
+			if set then counts[set] = (counts[set] or 0) + 1 end
+		end
+	end
+	for set, n in pairs(counts) do
+		local def = rpg.ARMOR_SET_BONUSES[set]
+		if n >= 3 and def then return def end
+	end
+	return nil
+end
+
+-- ---------------------------------------------------------------------------
+-- Set-bonus globalsteps: speed boost (Vault), HP regen (Rune)
+-- ---------------------------------------------------------------------------
+
+-- Per-player session state of the physics_override speed boost we applied,
+-- so re-syncing never compounds and other boosts (sprint 1.6, tycoon ramp
+-- 2.5, flight) are left untouched while they are active.
+local set_speed_applied = {}
+
+---Re-apply (or clear) the Vault set's movement-speed boost for a player.
+---Applies multiplicatively on top of the player's base override; never
+---clobbers a stronger concurrent boost, and skips ghost-mode players so it
+---cannot fight ghost/sprint physics.
+function rpg.refresh_set_speed(player)
+	local name = player:get_player_name()
+	local bonus = rpg.get_active_set_bonus(player)
+	local override = (player.get_physics_override
+		and player:get_physics_override()) or {}
+	local cur = tonumber(override.speed) or 1.0
+
+	if bonus and bonus.speed_mult then
+		if craftler_core and craftler_core.is_ghost(name) then return end
+		local st = set_speed_applied[name]
+		if not st then
+			-- First activation: stack the multiplier on the current base.
+			local base = (cur > 0.01) and cur or 1.0
+			st = {mult = bonus.speed_mult, base = base}
+			set_speed_applied[name] = st
+			player:set_physics_override({speed = base * bonus.speed_mult})
+		else
+			-- Someone reset/clobbered our boost (sprint end, unequip mix,
+			-- ghost toggle): re-sync to the recorded base multiplicatively.
+			local target = st.base * bonus.speed_mult
+			if cur < target - 0.01 then
+				player:set_physics_override({speed = target})
+			end
+		end
+	elseif set_speed_applied[name] then
+		-- Set no longer complete: remove the boost, restoring base speed.
+		local st = set_speed_applied[name]
+		set_speed_applied[name] = nil
+		if cur >= st.base - 0.01 and cur <= st.base * st.mult + 0.01 then
+			player:set_physics_override({speed = st.base})
+		end
+	end
+end
+
+core.register_on_leaveplayer(function(player)
+	set_speed_applied[player:get_player_name()] = nil
+end)
+
+local set_regen_timer = 0
+local set_speed_timer = 0
+
+core.register_globalstep(function(dtime)
+	set_regen_timer = set_regen_timer + dtime
+	set_speed_timer = set_speed_timer + dtime
+	local do_regen = set_regen_timer >= 5
+	if do_regen then set_regen_timer = 0 end
+	local do_speed = set_speed_timer >= 0.5
+	if do_speed then set_speed_timer = 0 end
+
+	for _, player in ipairs(core.get_connected_players()) do
+		if do_speed then rpg.refresh_set_speed(player) end
+		if do_regen then
+			local bonus = rpg.get_active_set_bonus(player)
+			if bonus and bonus.regen_hp and bonus.regen_hp > 0 then
+				local hp = player:get_hp()
+				local props = player.get_properties
+					and player:get_properties()
+				local max_hp = (props and props.hp_max) or 20
+				if hp and hp > 0 and hp < max_hp then
+					player:set_hp(math.min(hp + bonus.regen_hp, max_hp))
+				end
+			end
+		end
+	end
+end)
 
 -- ---------------------------------------------------------------------------
 -- Armor totals and damage reduction
@@ -156,6 +297,11 @@ function rpg.get_total_armor(player)
 			end
 			total = total + armor
 		end
+	end
+	-- M38: complete 3-piece sets grant flat bonus armor (e.g. Scrap +4).
+	local set_bonus = rpg.get_active_set_bonus(player)
+	if set_bonus and set_bonus.bonus_armor then
+		total = total + set_bonus.bonus_armor
 	end
 	return total
 end

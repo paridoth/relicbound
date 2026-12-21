@@ -95,7 +95,15 @@ local function cast_skill(key, player)
 	if now < until_time then
 		return false, ("On cooldown: %.1fs remaining."):format(until_time - now)
 	end
-	cooldowns[name][key] = now + skill.cd
+	-- Aether Regeneration set bonus (Rune 3/3): -2s skill cooldowns.
+	local cd = skill.cd
+	if rpg.get_active_set_bonus then
+		local set_bonus = rpg.get_active_set_bonus(player)
+		if set_bonus and set_bonus.cooldown_reduction and set_bonus.cooldown_reduction > 0 then
+			cd = math.max(1, cd - set_bonus.cooldown_reduction)
+		end
+	end
+	cooldowns[name][key] = now + cd
 	core.sound_play("craftler_skill", {pos = player:get_pos(), gain = 0.6,
 		max_hear_distance = 16}, true)
 	cast_burst(player, key)
