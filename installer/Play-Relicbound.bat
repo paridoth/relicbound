@@ -98,6 +98,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "Set-Conf 'secure.http_mods' 'craftler_npc';" ^
   "Set-Conf 'craftler_npc.llm_url' 'http://100.83.48.106:8080/v1/chat/completions';" ^
   "Set-Conf 'craftler_npc.llm_model' 'llama-3.1-8b-instruct';" ^
+  "Set-Conf 'craftler_npc.voice_enabled' 'true';" ^
+  "Set-Conf 'craftler_npc.voice_url' 'http://127.0.0.1:8765';" ^
   "if (-not ($lines -match '^craftler_npc\.llm_api_key\s*=')) {" ^
   "  $k = $env:RELICBOUND_LLM_KEY;" ^
   "  if (-not $k) { $k = Read-Host 'Enter LAN NPC LLM API key (or press Enter to skip for offline mode)' };" ^
@@ -106,7 +108,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "Set-Content -Path $conf -Value $lines -Encoding ASCII;"
 
 rem ---------------------------------------------------------------------------
-rem 4) Launch Luanti with the Relicbound game selected
+rem 4) Voice Bridge venv (TTS + Mic STT, automatic when python is installed)
+rem ---------------------------------------------------------------------------
+set "VOICE_VENV=%RELICBOUND_ROOT%\voice-venv"
+set "VOICE_PY=%VOICE_VENV%\Scripts\python.exe"
+where python >nul 2>&1
+if %errorlevel%==0 (
+    if not exist "%VOICE_PY%" (
+        echo Setting up Voice Bridge ^(first-time STT/TTS setup^)...
+        python -m venv "%VOICE_VENV%"
+        "%VOICE_PY%" -m pip install -q faster-whisper sounddevice numpy
+    )
+    if exist "%VOICE_PY%" (
+        start /b "" "%VOICE_PY%" "%GAME_DIR%\tools\voice_bridge.py"
+    )
+)
+
+rem ---------------------------------------------------------------------------
+rem 5) Launch Luanti with the Relicbound game selected
 rem ---------------------------------------------------------------------------
 echo Starting Luanti...
 start "" "%LUANTI_EXE%" --gameid relicbound --gamesdir "%GAMES_DIR%" --config "%CONF_FILE%"

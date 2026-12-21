@@ -84,6 +84,8 @@ set_conf() {
 set_conf "secure.http_mods" "craftler_npc"
 set_conf "craftler_npc.llm_url" "http://100.83.48.106:8080/v1/chat/completions"
 set_conf "craftler_npc.llm_model" "llama-3.1-8b-instruct"
+set_conf "craftler_npc.voice_enabled" "true"
+set_conf "craftler_npc.voice_url" "http://127.0.0.1:8765"
 if ! grep -qE "^craftler_npc\.llm_api_key[[:space:]]*=" "$CONF_FILE"; then
 	LLM_KEY="${RELICBOUND_LLM_KEY:-}"
 	if [ -z "$LLM_KEY" ] && [ -t 0 ]; then
@@ -95,7 +97,23 @@ if ! grep -qE "^craftler_npc\.llm_api_key[[:space:]]*=" "$CONF_FILE"; then
 fi
 
 # ---------------------------------------------------------------------------
-# 4) Launch Luanti with the Relicbound game selected.
+# 4) Voice Bridge venv (TTS + Mic STT, automatic when python3 is installed).
+# ---------------------------------------------------------------------------
+VOICE_VENV="$MINETEST_DIR/voice-venv"
+if command -v python3 >/dev/null 2>&1; then
+	if [ ! -x "$VOICE_VENV/bin/python" ]; then
+		echo "Setting up Voice Bridge (first-time STT/TTS setup)..."
+		python3 -m venv "$VOICE_VENV" || true
+		"$VOICE_VENV/bin/pip" install -q faster-whisper sounddevice numpy || true
+	fi
+	if [ -x "$VOICE_VENV/bin/python" ]; then
+		pkill -f "tools/voice_bridge.py" >/dev/null 2>&1 || true
+		nohup "$VOICE_VENV/bin/python" "$GAME_DIR/tools/voice_bridge.py" >/tmp/relicbound_voice.log 2>&1 &
+	fi
+fi
+
+# ---------------------------------------------------------------------------
+# 5) Launch Luanti with the Relicbound game selected.
 # ---------------------------------------------------------------------------
 echo "Starting Luanti..."
 open "$LUANTI_APP" --args --gameid "$GAME_ID"
