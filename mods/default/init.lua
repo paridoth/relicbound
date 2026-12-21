@@ -14,11 +14,14 @@ function default.get_hotbar_bg(_x, _y)
 	return ""
 end
 
--- Real Luanti node sound tables backed by procedural .ogg assets in
--- mods/craftler_core/sounds/ (generated via tools/gen_sounds.py).
+-- Real Luanti node sound tables backed by open-source foley .ogg assets in
+-- mods/craftler_core/sounds/ (vendored from minetest_game `default` mod,
+-- numbered .1/.2/.3 variants resolved by the engine like upstream).
 local SFX_FOOT_GRASS = {name = "default_grass_footstep", gain = 0.45}
 local SFX_FOOT_WOOD = {name = "default_wood_footstep", gain = 0.5}
-local SFX_FOOT_STONE = {name = "default_stone_footstep", gain = 0.4}
+-- minetest_game has no "stone" footstep; the hard-material set is
+-- default_hard_footstep (used upstream by node_sound_stone_defaults).
+local SFX_FOOT_STONE = {name = "default_hard_footstep", gain = 0.4}
 
 local function snd(footstep, dig_gain)
 	return {
