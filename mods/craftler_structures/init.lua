@@ -758,3 +758,7 @@ dofile(core.get_modpath(modname) .. "/shrines.lua")
 
 -- Sanctuary Mansion safe zone (Milestone 24).
 dofile(core.get_modpath(modname) .. "/sanctuary.lua")
+
+-- Vault traps & locked relic chests (Milestone M42).
+local modpath = core.get_modpath(modname)
+dofile(modpath .. "/traps.lua")

@@ -293,6 +293,9 @@ local function make_player(name)
 	end
 	function p:hud_add() return 1 end
 	function p:hud_change() end
+	-- Simple HP model (default full health) so damage/heal paths are testable.
+	function p:get_hp() return self._hp or 20 end
+	function p:set_hp(hp) self._hp = hp end
 	return p
 end
 
@@ -1805,6 +1808,126 @@ do
 	end
 	assert(doubled >= 30 and doubled <= 100,
 		"feats: Dual-Strike doubles ~15% of hits (got " .. doubled .. "/400)")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 22 (M42): Vault Traps & Locked Relic Chests (Neverwinter Nights)
+-- ---------------------------------------------------------------------------
+do
+	-- Registration gates.
+	assert(core.registered_nodes["craftler_structures:shock_trap"],
+		"traps: shock_trap node registered")
+	assert(core.registered_nodes["craftler_structures:dart_trap"],
+		"traps: dart_trap node registered")
+	assert(core.registered_items["craftler_structures:scrap_lockpick"],
+		"traps: scrap_lockpick craftitem registered")
+	assert(core.registered_nodes["craftler_structures:locked_relic_chest"],
+		"traps: locked_relic_chest node registered")
+	local pick_recipe = false
+	for _, def in ipairs(craft_recipes) do
+		if def.output == "craftler_structures:scrap_lockpick 1"
+				and #def.recipe == 2 then
+			for _, ing in ipairs(def.recipe) do
+				assert(ing == "craftler_core:scrap",
+					"traps: lockpick recipe uses only scrap")
+			end
+			pick_recipe = true
+		end
+	end
+	assert(pick_recipe, "traps: scrap_lockpick crafted from 2 scrap")
+
+	-- A normal player takes trap damage; cooldown blocks re-trigger for 3s.
+	players["trapwalker"] = make_player("trapwalker")
+	local tw = players["trapwalker"]
+	fake_now_us.t = 100
+	local trap_pos = {x = 5, y = -20, z = 5}
+	local ok, tag = craftler_structures.trigger_trap(trap_pos, tw, "shock")
+	assert(ok == true and tag == "triggered",
+		"traps: shock trap reports (true, triggered)")
+	assert(tw:get_hp() == 16, "traps: shock trap deals 4 HP damage (20 -> 16)")
+	local ok2, tag2 = craftler_structures.trigger_trap(trap_pos, tw, "shock")
+	assert(ok2 == false and tag2 == "cooldown" and tw:get_hp() == 16,
+		"traps: 3s per-player cooldown blocks a second immediate hit")
+	fake_now_us.t = fake_now_us.t + 4
+	ok = craftler_structures.trigger_trap(trap_pos, tw, "dart")
+	assert(ok == true and tag == "triggered" and tw:get_hp() == 13,
+		"traps: after cooldown the dart trap deals its 3 HP damage")
+
+	-- Ghost Mode players are never hurt.
+	players["ghosttrap"] = make_player("ghosttrap")
+	players["ghosttrap"]:get_meta():set_int("craftler_ghost", 1)
+	ok, tag = craftler_structures.trigger_trap(trap_pos,
+		players["ghosttrap"], "shock")
+	assert(ok == false and players["ghosttrap"]:get_hp() == 20,
+		"traps: ghost-mode player takes no trap damage")
+
+	-- Trap Sense auto-detects & disarms: +15 XP and +1 scrap.
+	players["sensible"] = make_player("sensible")
+	players["sensible"]:get_meta():set_string("feats", "trap_sense")
+	ok, tag = craftler_structures.trigger_trap(trap_pos,
+		players["sensible"], "dart")
+	assert(ok == false and tag == "disarmed",
+		"traps: trap_sense disarms instead of hurting")
+	assert(players["sensible"]:get_hp() == 20,
+		"traps: Trap Sense user takes no damage")
+	assert(players["sensible"]:get_inventory():contains_item("main",
+		"craftler_core:scrap 1"), "traps: disarming grants +1 scrap")
+	assert(craftler_rpg.get_stats(players["sensible"]).xp >= 15,
+		"traps: disarming grants +15 XP")
+
+	-- Right-clicking a trap with a Scrap Lockpick disarms it cleanly.
+	players["picker"] = make_player("picker")
+	local pick_inv = players["picker"]:get_inventory()
+	pick_inv:add_item("main", ItemStack("craftler_structures:scrap_lockpick 2"))
+	local shock_def = core.registered_nodes["craftler_structures:shock_trap"]
+	shock_def.on_rightclick(trap_pos, nil, players["picker"])
+	assert(pick_inv:contains_item("main",
+		"craftler_structures:scrap_lockpick 1"),
+		"traps: right-click disarm consumes one Scrap Lockpick")
+
+	-- Locked Relic Chest: locked for a low-Tech rookie without a lockpick.
+	players["noob"] = make_player("noob")
+	assert(craftler_rpg.get_stats(players["noob"]).tech < 4,
+		"traps: rookie starts below Tech 4")
+	local cok, cmsg = craftler_structures.open_locked_chest(trap_pos,
+		players["noob"])
+	assert(cok == false and type(cmsg) == "string" and #cmsg > 0,
+		"traps: locked chest refuses low-Tech lockpick-less players")
+
+	-- One Scrap Lockpick opens it (and is consumed).
+	pick_inv:add_item("main", ItemStack("craftler_structures:scrap_lockpick 1"))
+	cok = craftler_structures.open_locked_chest(trap_pos, players["picker"])
+	assert(cok == true, "traps: Scrap Lockpick opens the relic chest")
+	assert(pick_inv:contains_item("main",
+		"craftler_structures:scrap_lockpick 1"),
+		"traps: opening consumes exactly one lockpick")
+
+	-- Tech >= 4 opens it without tools.
+	players["techy"] = make_player("techy")
+	players["techy"]:get_meta():set_int("tech", 5)
+	cok = craftler_structures.open_locked_chest(trap_pos, players["techy"])
+	assert(cok == true, "traps: Tech >= 4 opens the relic chest")
+
+	-- Trap Sense opens it too.
+	cok = craftler_structures.open_locked_chest(trap_pos,
+		players["sensible"])
+	assert(cok == true, "traps: Trap Sense opens the relic chest")
+
+	-- Loot check: every opener walked away with an RPG weapon & +35 XP.
+	for _, pname in ipairs({"picker", "techy", "sensible"}) do
+		local inv = players[pname]:get_inventory()
+		local got_weapon, got_scrap = false, false
+		for _, st in ipairs(inv:get_list("main")) do
+			local n = tostring(st:get_name())
+			if n:find("craftler_core:scrap", 1, true) then
+				got_scrap = got_scrap or st:get_count() >= 4
+			elseif n:match("^craftler_rpg:") and not n:match("armor") then
+				got_weapon = true
+			end
+		end
+		assert(got_weapon, "traps: " .. pname .. " got a weapon from the chest")
+		assert(got_scrap, "traps: " .. pname .. " got +4 scrap from the chest")
+	end
 end
 
 -- ---------------------------------------------------------------------------
