@@ -174,8 +174,9 @@ sfinv.register_page("craftler_rpg:character", {
 	title = "Character",
 
 	get = function(self, player, context)
+		local fs = "size[9.4,15.6]"
 		local stats = get_stats(player)
-		local fs = table.concat({
+		fs = fs .. table.concat({
 			"label[0.5,0.3;== Character ==]",
 			"label[0.5,1.2;Level: " .. stats.level .. "]",
 			("label[0.5,2.0;XP: %d / %d]"):format(stats.xp,
@@ -221,10 +222,46 @@ sfinv.register_page("craftler_rpg:character", {
 				core.formspec_escape(set_text))
 		end
 
+		-- M41: passive feats (Neverwinter Nights style), one point / 3 levels.
+		local feat_points = (rpg.get_feat_points and rpg.get_feat_points(player)) or 0
+		local learned = (rpg.get_feats and rpg.get_feats(player)) or {}
+		fs = fs .. ("\nlabel[0.5,8.4;== Feats ==]")
+			.. ("\nlabel[0.5,9.2;Feat Points: %d]"):format(feat_points)
+		local fy = 10.0
+		for _, id in ipairs(rpg.FEAT_ORDER or {}) do
+			local def = rpg.FEATS[id]
+			if def then
+				local state
+				if learned[id] then
+					state = "[learned]"
+				elseif feat_points >= 1 then
+					state = "[Learn -1 pt]"
+				else
+					state = "[locked]"
+				end
+				fs = fs .. ("\nbutton[0.5,%.1f;2.4,0.9;rpg_feat_%s;%s]")
+					:format(fy, id, def.name)
+					.. ("\nlabel[3.0,%.1f;%s]"):format(fy + 0.15, state)
+				fy = fy + 1.0
+			end
+		end
+
 		return sfinv.make_formspec(player, context, fs, false)
 	end,
 
 	on_player_receive_fields = function(self, player, context, fields)
+		-- M41: one-click passive feat learning.
+		for field in pairs(fields or {}) do
+			local feat_id = field:match("^rpg_feat_(.+)$")
+			if feat_id and rpg.FEATS[feat_id] then
+				local ok, msg = rpg.learn_feat(player, feat_id)
+				local _ = ok
+				core.chat_send_player(player:get_player_name(),
+					"[Feat] " .. tostring(msg))
+				sfinv.set_page(player, "craftler_rpg:character")
+				return
+			end
+		end
 		for _, key in ipairs(STAT_KEYS) do
 			if fields["rpg_plus_" .. key] then
 				local meta = player:get_meta()
@@ -551,5 +588,6 @@ dofile(modpath .. "/enemies.lua")
 dofile(modpath .. "/sockets.lua")
 dofile(modpath .. "/synergy.lua")
 dofile(modpath .. "/forge.lua")
+dofile(modpath .. "/feats.lua")
 
 core.log("action", "craftler_rpg loaded from " .. modpath)

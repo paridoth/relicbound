@@ -1686,6 +1686,128 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST 21 (M41): Passive Class Feats (Neverwinter Nights)
+-- ---------------------------------------------------------------------------
+do
+	-- Exactly the six M41 feats, each with a display name & description.
+	local EXPECTED_FEATS = {
+		dual_strike = "Dual",
+		trap_sense = "Trap",
+		arcane_shield = "Arcane Shield",
+		master_scavenger = "Scavenger",
+		pack_mule = "Pack Mule",
+		battle_medic = "Medic",
+	}
+	local defined = 0
+	for id, hint in pairs(EXPECTED_FEATS) do
+		local def = craftler_rpg.FEATS[id]
+		assert(type(def) == "table" and type(def.name) == "string"
+			and def.name:find(hint, 1, true)
+			and type(def.desc) == "string" and #def.desc > 0,
+			"feats: FEATS." .. id .. " defined with name/desc")
+		defined = defined + 1
+	end
+	local total = 0
+	for _ in pairs(craftler_rpg.FEATS) do total = total + 1 end
+	assert(total == 6 and defined == 6, "feats: exactly 6 passive feats defined")
+
+	-- Feat points: floor(level/3), min 0 -> Lv1-2: 0, Lv3: 1, Lv6: 2.
+	players["featling"] = make_player("featling")
+	local fl = players["featling"]
+	fl:get_meta():set_int("level", 1)
+	assert(craftler_rpg.get_feat_points(fl) == 0,
+		"feats: Lv 1 grants 0 feat points")
+	fl:get_meta():set_int("level", 2)
+	assert(craftler_rpg.get_feat_points(fl) == 0,
+		"feats: Lv 2 grants 0 feat points")
+	fl:get_meta():set_int("level", 3)
+	assert(craftler_rpg.get_feat_points(fl) == 1,
+		"feats: Lv 3 grants 1 feat point")
+	fl:get_meta():set_int("level", 6)
+	assert(craftler_rpg.get_feat_points(fl) == 2,
+		"feats: Lv 6 grants 2 feat points")
+
+	-- learn_feat deducts a point, persists, and gates duplicates.
+	fl:get_meta():set_int("level", 3)
+	local ok, msg = craftler_rpg.learn_feat(fl, "dual_strike")
+	assert(ok == true and type(msg) == "string" and #msg > 0,
+		"feats: learning at Lv 3 succeeds with a message")
+	assert(craftler_rpg.has_feat(fl, "dual_strike") == true,
+		"feats: has_feat is true after learning")
+	assert(craftler_rpg.get_feat_points(fl) == 0,
+		"feats: learning deducts the feat point (Lv3 budget exhausted)")
+	ok, msg = craftler_rpg.learn_feat(fl, "dual_strike")
+	assert(ok == false and msg ~= nil,
+		"feats: duplicate learn rejected: " .. tostring(msg))
+	ok, msg = craftler_rpg.learn_feat(fl, "battle_medic")
+	assert(ok == false,
+		"feats: learn with 0 points rejected: " .. tostring(msg))
+	assert(craftler_rpg.has_feat(fl, "battle_medic") == false,
+		"feats: rejected learn persists nothing")
+	-- Unknown feat ids are rejected too.
+	local unk_ok, unk_msg = craftler_rpg.learn_feat(fl, "no_such_feat")
+	assert(unk_ok == false and type(unk_msg) == "string",
+		"feats: unknown feat id rejected with an error message")
+
+	-- Back at Lv 6 a fresh point unlocks another feat.
+	fl:get_meta():set_int("level", 6)
+	assert(craftler_rpg.get_feat_points(fl) == 1,
+		"feats: leveling back to Lv 6 grants one more point")
+	ok = craftler_rpg.learn_feat(fl, "trap_sense")
+	assert(ok == true, "feats: learn succeeds with the new point")
+	assert(craftler_rpg.get_feat_points(fl) == 0,
+		"feats: point spent")
+
+	-- get_feats returns the learned set persisted in player meta.
+	local learned = craftler_rpg.get_feats(fl)
+	assert(learned.dual_strike == true and learned.trap_sense == true
+		and learned.battle_medic == nil,
+		"feats: get_feats reflects exactly the learned feats")
+	assert(type(fl:get_meta():get_string("feats")) == "string",
+		"feats: persisted as a comma-separated meta string")
+
+	-- A fresh level-1 player learns nothing.
+	players["novice"] = make_player("novice")
+	assert(craftler_rpg.get_feat_points(players["novice"]) == 0,
+		"feats: default Lv1 rookie has no points")
+	assert(craftler_rpg.learn_feat(players["novice"], "pack_mule") == false,
+		"feats: rookie cannot learn without points")
+
+	-- Character tab surfaces the feats section with one-click buttons.
+	local page = sfinv.pages["craftler_rpg:character"]
+	assert(page, "sfinv: character page registered")
+	local fs = page.get(page, fl, {})
+	assert(fs and fs:find("Feat Points:", 1, true),
+		"character tab: formspec shows Feat Points")
+	assert(fs and fs:find("rpg_feat_dual_strike", 1, true)
+		and fs:find("Dual%-Strike", 1),
+		"character tab: one-click learn button per feat")
+
+	-- Dual-Strike hook doubles weapon damage on ~15% of hits.
+	local striker = make_player("striker")
+	players["striker"] = striker
+	striker:get_meta():set_int("level", 3)
+	assert(craftler_rpg.learn_feat(striker, "dual_strike"))
+	math.randomseed(20261221)
+	local blade2 = ItemStack("craftler_rpg:rune_blade")
+	-- Single-hit damage varies only by the 15% proc, so track the floor.
+	local min_dmg
+	local doubled = 0
+	local hits = 400
+	for _ = 1, hits do
+		local dmg = craftler_rpg.weapon_damage(blade2, striker)
+		if not min_dmg or dmg < min_dmg then min_dmg = dmg end
+	end
+	for _ = 1, hits do
+		if craftler_rpg.weapon_damage(blade2, striker) > min_dmg then
+			doubled = doubled + 1
+		end
+	end
+	assert(doubled >= 30 and doubled <= 100,
+		"feats: Dual-Strike doubles ~15% of hits (got " .. doubled .. "/400)")
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))
