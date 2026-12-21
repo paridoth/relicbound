@@ -212,7 +212,13 @@ local function npc_combat_step(self, dtime)
 	if not target then return false end
 
 	-- Close in on the target and punch it every ~1.1 seconds.
-	local delta = vector.subtract(target:get_pos(), obj:get_pos())
+	local tpos = target:get_pos()
+	local opos = obj:get_pos()
+	if not tpos or not opos then
+		self._combat_target = nil
+		return false
+	end
+	local delta = vector.subtract(tpos, opos)
 	delta.y = 0
 	local dist = math.sqrt(delta.x * delta.x + delta.z * delta.z)
 	if dist > 1.6 then
