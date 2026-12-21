@@ -214,4 +214,134 @@ core.register_chatcommand("give_skills", {
 	end,
 })
 
+-- ---------------------------------------------------------------------------
+-- Zero-Typing Combat Hotkeys (M39.5)
+-- ---------------------------------------------------------------------------
+
+---Ordered cycle of castable skills (left-click on Skill Focus cycles these).
+rpg.SKILL_CYCLE = {"slam", "emp", "nova"}
+local ACTIVE_SKILL_DEFAULT = "slam"
+
+---Index of `id` inside SKILL_CYCLE, or nil when unknown.
+local function skill_index(id)
+	for i, v in ipairs(rpg.SKILL_CYCLE) do
+		if v == id then return i end
+	end
+	return nil
+end
+
+---The player's currently selected combat skill (meta "active_skill").
+function rpg.get_active_skill(player)
+	if not player or type(player.get_meta) ~= "function" then
+		return ACTIVE_SKILL_DEFAULT
+	end
+	local id = player:get_meta():get_string("active_skill")
+	if skill_index(id) then return id end
+	return ACTIVE_SKILL_DEFAULT
+end
+
+---Validate & persist a chosen skill. Returns true when the meta was set.
+function rpg.set_active_skill(player, id)
+	if not player or type(player.get_meta) ~= "function" then return false end
+	if not skill_index(id) then return false end
+	player:get_meta():set_string("active_skill", id)
+	return true
+end
+
+---Advance the active skill (slam -> emp -> nova -> slam). Returns the new
+---skill id, or nil when the player/meta is unavailable.
+function rpg.cycle_active_skill(player)
+	if not player or type(player.get_meta) ~= "function" then return nil end
+	local idx = skill_index(rpg.get_active_skill(player)) or 1
+	local next_id = rpg.SKILL_CYCLE[(idx % #rpg.SKILL_CYCLE) + 1]
+	rpg.set_active_skill(player, next_id)
+	return next_id
+end
+
+---Cast the player's active combat skill, reporting cooldown failures.
+local function cast_active_skill(player)
+	local ok, msg = cast_skill(rpg.get_active_skill(player), player)
+	if not ok and type(msg) == "string" and msg ~= "" then
+		core.chat_send_player(player:get_player_name(), "[Skill] " .. msg)
+	end
+	return ok
+end
+
+-- Skill Focus item: right-click (or placing) casts the active skill, left-
+-- click cycles it. Zero typing, zero menus.
+core.register_craftitem("craftler_rpg:skill_focus", {
+	description = "Skill Focus — Right-Click Cast / Left-Click Cycle",
+	inventory_image = "craftler_relic_token.png",
+	on_use = function(itemstack, user)
+		if user and user.get_player_name then
+			local next_id = rpg.cycle_active_skill(user)
+			if next_id then
+				local label = (SKILLS[next_id] and SKILLS[next_id].label)
+					or next_id
+				core.chat_send_player(user:get_player_name(),
+					("[Skill] Active skill: %s — right-click to cast!")
+					:format(label))
+			end
+		end
+		return itemstack
+	end,
+	on_secondary_use = function(itemstack, user)
+		if user and user.get_player_name then
+			cast_active_skill(user)
+		end
+		return itemstack
+	end,
+	on_place = function(itemstack, user, pointed_thing)
+		if user and user.get_player_name then
+			cast_active_skill(user)
+		end
+		return itemstack, pointed_thing
+	end,
+})
+
+-- Fresh adventurers always carry the Skill Focus focus item.
+core.register_on_joinplayer(function(player)
+	local inv = player:get_inventory()
+	if not inv then return end
+	if not inv:contains_item("main", "craftler_rpg:skill_focus") then
+		inv:add_item("main", make_stack("craftler_rpg:skill_focus"))
+	end
+end)
+
+-- Weapon Quick-Cast: Left Shift + Right-Click while holding any craftler
+-- weapon/tool (not the Skill Focus itself) casts the active skill instantly.
+local last_quickcast = {}
+
+---True when the wielded stack is a craftler_rpg/craftler_core weapon or tool.
+local function is_cast_weapon(stack)
+	if not stack or type(stack.is_empty) ~= "function" then return false end
+	if stack:is_empty() then return false end
+	local name = stack:get_name()
+	if not (name:find("^craftler_rpg:") or name:find("^craftler_core:")) then
+		return false
+	end
+	if name == "craftler_rpg:skill_focus" then return false end
+	local def = core.registered_items and core.registered_items[name]
+	return def ~= nil and def.tool_capabilities ~= nil
+end
+
+core.register_globalstep(function(_dtime)
+	for _, player in ipairs(core.get_connected_players()) do
+		local name = player:get_player_name()
+		local ctrl = (player.get_player_control and player:get_player_control()) or {}
+		local held = (ctrl.sneak and ctrl.place) and true or false
+		-- Edge-trigger: fire only on the rising edge of sneak + place.
+		if held and not last_quickcast[name] then
+			if is_cast_weapon(player:get_wielded_item()) then
+				cast_active_skill(player)
+			end
+		end
+		last_quickcast[name] = held
+	end
+end)
+
+core.register_on_leaveplayer(function(player)
+	last_quickcast[player:get_player_name()] = nil
+end)
+
 core.log("action", "craftler_rpg skills subsystem loaded")

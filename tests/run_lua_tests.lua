@@ -421,6 +421,7 @@ core = {
 	register_craftitem = function(name, def) core.registered_items[name] = def end,
 	register_tool = function(name, def) core.registered_items[name] = def end,
 	register_entity = function(name, def) core.registered_entities[name] = def end,
+	registered_chatcommands = registered_commands,
 	register_chatcommand = function(name, def)
 		registered_commands[name] = def
 	end,
@@ -1498,6 +1499,80 @@ do
 	local ok2, msg = registered_commands["forge"].func("fusionist", "fuse")
 	assert(type(msg) == "string" and #msg > 0,
 		"forge: /forge returns a message")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 19 (M39.5): Zero-typing combat hotkeys & Z quick-action menu
+-- ---------------------------------------------------------------------------
+do
+	-- Skill Focus craftitem registration surface.
+	local focus = core.registered_items["craftler_rpg:skill_focus"]
+	assert(focus, "rpg: skill_focus craftitem registered")
+	assert(type(focus.on_use) == "function"
+		and type(focus.on_secondary_use) == "function"
+		and type(focus.on_place) == "function",
+		"skill_focus: defines on_use (cycle), on_secondary_use & on_place (cast)")
+	assert(type(craftler_rpg.SKILL_CYCLE) == "table"
+		and craftler_rpg.SKILL_CYCLE[1] == "slam"
+		and craftler_rpg.SKILL_CYCLE[2] == "emp"
+		and craftler_rpg.SKILL_CYCLE[3] == "nova",
+		"rpg: SKILL_CYCLE is {slam, emp, nova}")
+
+	-- Active-skill get/set/cycle with meta persistence.
+	players["hotkeyer"] = make_player("hotkeyer")
+	local hk = players["hotkeyer"]
+	assert(craftler_rpg.get_active_skill(hk) == "slam",
+		"rpg: active skill defaults to slam")
+	assert(craftler_rpg.cycle_active_skill(hk) == "emp"
+		and craftler_rpg.cycle_active_skill(hk) == "nova"
+		and craftler_rpg.cycle_active_skill(hk) == "slam",
+		"rpg: cycle_active_skill wraps slam -> emp -> nova -> slam")
+	assert(hk:get_meta():get_string("active_skill") == "slam",
+		"rpg: active skill persisted in player meta 'active_skill'")
+	assert(craftler_rpg.set_active_skill(hk, "emp")
+		and craftler_rpg.get_active_skill(hk) == "emp"
+		and not craftler_rpg.set_active_skill(hk, "bogus"),
+		"rpg: set_active_skill validates against the cycle")
+
+	-- Item handlers cast/cycle without error.
+	local stack = ItemStack("craftler_rpg:skill_focus")
+	assert(focus.on_secondary_use(stack, hk):get_name()
+		== "craftler_rpg:skill_focus",
+		"skill_focus: right-click casts the active skill and keeps the item")
+	chat_log = {}
+	focus.on_use(stack, hk)
+	assert(craftler_rpg.get_active_skill(hk) == "nova"
+		and chat_log[#chat_log]
+		and chat_log[#chat_log][2]:find("Arcane Nova", 1, true),
+		"skill_focus: left-click cycles the skill and announces it")
+
+	-- Z quick-action menu API surface.
+	assert(type(craftler_core.open_quickmenu) == "function"
+		and type(craftler_core.handle_quickmenu_fields) == "function",
+		"core: exposes open_quickmenu & handle_quickmenu_fields")
+	craftler_core.open_quickmenu(hk) -- show_formspec is a mock no-op
+
+	-- Button dispatch: real command handlers run and message the player.
+	chat_log = {}
+	local ok, err = pcall(craftler_core.handle_quickmenu_fields,
+		hk, {btn_slam = "Button", btn_cycle = "Button"})
+	assert(ok, "quickmenu: dispatch does not error: " .. tostring(err))
+	assert(craftler_rpg.get_active_skill(hk) == "slam",
+		"quickmenu: btn_cycle advances emp -> nova")
+	local saw_skill_msg = false
+	for _, entry in ipairs(chat_log) do
+		if entry[2]:find("Skill", 1, true) then saw_skill_msg = true end
+	end
+	assert(saw_skill_msg, "quickmenu: casting a skill sends chat feedback")
+
+	-- Guarded dispatch: absent commands/modules never error.
+	local saved = core.registered_chatcommands["spawn_obby"]
+	core.registered_chatcommands["spawn_obby"] = nil
+	ok = pcall(craftler_core.handle_quickmenu_fields,
+		hk, {btn_obby = "Button", btn_wings = "Button",
+			btn_recall = "Button", btn_dim = "Button"})
+	core.registered_chatcommands["spawn_obby"] = saved
+	assert(ok, "quickmenu: missing commands are handled without error")
 end
 
 -- ---------------------------------------------------------------------------

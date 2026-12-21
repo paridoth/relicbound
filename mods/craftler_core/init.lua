@@ -1119,3 +1119,6 @@ dofile(modpath .. "/coop.lua")
 
 -- Recall Stone & Town Portal Scrolls (M36) -----------------------------------
 dofile(modpath .. "/recall.lua")
+
+-- Z Quick-Action Menu: one-key access to combat, gear & sanctuary actions ---
+dofile(modpath .. "/quickmenu.lua")
