@@ -499,6 +499,8 @@ end
 ---One-shot violet rift particle burst marking a teleport.
 local function rift_burst(pos)
 	if not pos then return end
+	core.sound_play("craftler_portal", {pos = pos, gain = 0.6,
+		max_hear_distance = 16}, true)
 	core.add_particlespawner({
 		amount = 60,
 		time = 1.2,

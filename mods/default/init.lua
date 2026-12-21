@@ -14,22 +14,68 @@ function default.get_hotbar_bg(_x, _y)
 	return ""
 end
 
-local function sound_stub(tbl)
-	return tbl or {}
+-- Real Luanti node sound tables backed by procedural .ogg assets in
+-- mods/craftler_core/sounds/ (generated via tools/gen_sounds.py).
+local SFX_FOOT_GRASS = {name = "default_grass_footstep", gain = 0.45}
+local SFX_FOOT_WOOD = {name = "default_wood_footstep", gain = 0.5}
+local SFX_FOOT_STONE = {name = "default_stone_footstep", gain = 0.4}
+
+local function snd(footstep, dig_gain)
+	return {
+		footstep = footstep,
+		dig = {name = "default_dig_cracky", gain = dig_gain},
+		dug = {name = "default_dug_node", gain = 0.5},
+		place = {name = "default_place_node", gain = 0.5},
+	}
 end
 
-default.node_sound_defaults = sound_stub
-default.node_sound_stone_defaults = sound_stub
-default.node_sound_dirt_defaults = sound_stub
-default.node_sound_sand_defaults = sound_stub
-default.node_sound_gravel_defaults = sound_stub
-default.node_sound_wood_defaults = sound_stub
-default.node_sound_leaves_defaults = sound_stub
-default.node_sound_glass_defaults = sound_stub
-default.node_sound_ice_defaults = sound_stub
-default.node_sound_metal_defaults = sound_stub
-default.node_sound_water_defaults = sound_stub
-default.node_sound_snow_defaults = sound_stub
+function default.node_sound_defaults()
+	return snd(SFX_FOOT_GRASS, 0.35)
+end
+
+function default.node_sound_stone_defaults()
+	return snd(SFX_FOOT_STONE, 0.5)
+end
+
+function default.node_sound_dirt_defaults()
+	return snd(SFX_FOOT_GRASS, 0.3)
+end
+
+function default.node_sound_sand_defaults()
+	return snd(SFX_FOOT_GRASS, 0.25)
+end
+
+function default.node_sound_gravel_defaults()
+	return snd(SFX_FOOT_STONE, 0.4)
+end
+
+function default.node_sound_wood_defaults()
+	return snd(SFX_FOOT_WOOD, 0.35)
+end
+
+function default.node_sound_leaves_defaults()
+	return snd(SFX_FOOT_GRASS, 0.2)
+end
+
+function default.node_sound_glass_defaults()
+	return snd(SFX_FOOT_STONE, 0.5)
+end
+
+function default.node_sound_ice_defaults()
+	return snd(SFX_FOOT_STONE, 0.3)
+end
+
+function default.node_sound_metal_defaults()
+	return snd(SFX_FOOT_STONE, 0.45)
+end
+
+function default.node_sound_water_defaults()
+	return snd(SFX_FOOT_GRASS, 0.25)
+end
+
+function default.node_sound_snow_defaults()
+	return snd(SFX_FOOT_GRASS, 0.2)
+end
 
 -- Additional material aliases bridging castle_masonry & scifi_nodes to Relicbound.
 core.register_alias("default:cobble", "craftler_core:cobble")

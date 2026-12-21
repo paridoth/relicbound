@@ -335,6 +335,7 @@ core = {
 	register_on_punchplayer = function() end,
 	-- Records particle-spawner burst defs so tests can assert on them.
 	add_particlespawner = function(def) table.insert(particle_bursts, def) end,
+	sound_play = function() return {stop = function() end} end, -- offline: SFX are no-ops
 	swap_node = function() end,
 
 	register_abm = function() end,

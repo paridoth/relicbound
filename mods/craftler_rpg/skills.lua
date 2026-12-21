@@ -96,6 +96,8 @@ local function cast_skill(key, player)
 		return false, ("On cooldown: %.1fs remaining."):format(until_time - now)
 	end
 	cooldowns[name][key] = now + skill.cd
+	core.sound_play("craftler_skill", {pos = player:get_pos(), gain = 0.6,
+		max_hear_distance = 16}, true)
 	cast_burst(player, key)
 
 	local stats = rpg.get_stats(player)

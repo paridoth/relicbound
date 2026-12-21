@@ -72,6 +72,8 @@ local function grant_xp(player_name, amount)
 	end
 
 	if leveled_up then
+		core.sound_play("craftler_levelup",
+			{pos = player:get_pos(), gain = 0.6, max_hear_distance = 16}, true)
 		core.chat_send_player(player_name,
 			("[RPG] Level up! You are now level %d (+3 stat points)."):format(
 				stats.level))
@@ -444,6 +446,7 @@ local function fire_bolt(itemstack, player)
 	-- Arcane Capacitor: magic shots splash lightning on impact.
 	local splash = (rpg.get_magic_splash and rpg.get_magic_splash(name)) or 0
 
+	core.sound_play("craftler_bolt", {pos = pos, gain = 0.6, max_hear_distance = 16}, true)
 	core.add_entity(pos, "craftler_rpg:bolt", core.serialize({
 		owner = name,
 		dmg = dmg,
