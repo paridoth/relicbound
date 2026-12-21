@@ -231,6 +231,9 @@ local function make_player(name)
 end
 
 -- `core` -------------------------------------------------------------------------------
+local registered_biomes = {}
+local registered_decorations = {}
+local field_callbacks = {}
 local mod_storage_data = {}
 local content_ids_map = {air = 0}
 local next_content_id = 1
@@ -328,11 +331,13 @@ core = {
 	end,
 	get_meta = function(_pos) return make_meta() end,
 	register_alias = function() end,
-	register_biome = function() end,
-	register_decoration = function() end,
+	register_biome = function(def) registered_biomes[#registered_biomes + 1] = def end,
+	register_decoration = function(def) registered_decorations[#registered_decorations + 1] = def end,
 	register_on_dieplayer = function() end,
 	register_on_respawnplayer = function() end,
 	register_on_punchplayer = function() end,
+	close_formspec = function() end,
+	sound_play = function() end,
 	-- Records particle-spawner burst defs so tests can assert on them.
 	add_particlespawner = function(def) table.insert(particle_bursts, def) end,
 	sound_play = function() return {stop = function() end} end, -- offline: SFX are no-ops
@@ -350,7 +355,7 @@ core = {
 	register_on_joinplayer = function() end,
 	register_on_newplayer = function() end,
 	register_on_generated = function() end,
-	register_on_player_receive_fields = function() end,
+	register_on_player_receive_fields = function(fn) field_callbacks[#field_callbacks + 1] = fn end,
 	register_globalstep = function() end,
 }
 
@@ -951,6 +956,79 @@ do
 		"structures: architect_table uses valid paramtype='light'")
 	assert(type(craftler_structures.get_landmarks) == "function",
 		"structures: exposes get_landmarks for exploring NPCs")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 15: Automated visual/structural & behavior sanity gates
+-- ---------------------------------------------------------------------------
+do
+	-- 1) Biome & decoration diversity check (prevents sparse/repetitive worlds)
+	assert(#registered_biomes >= 7,
+		"worldgen: expected >= 7 distinct biomes, got " .. #registered_biomes)
+	assert(#registered_decorations >= 8,
+		"worldgen: expected >= 8 landscape decorations, got " .. #registered_decorations)
+
+	-- 2) 3D tree schematic verticality & prob=0 air check (prevents sideways trees)
+	local checked_trees = 0
+	for _, dec in ipairs(registered_decorations) do
+		if dec.deco_type == "schematic" and type(dec.schematic) == "table" then
+			local sc = dec.schematic
+			local sx, sy, sz = sc.size.x, sc.size.y, sc.size.z
+			assert(#sc.data == sx * sy * sz,
+				"schematic: flat data length must equal sx*sy*sz for " .. tostring(dec.name))
+			local cx, cz = math.floor(sx / 2), math.floor(sz / 2)
+			local trunk_y_count = 0
+			for y = 0, sy - 1 do
+				local cell = sc.data[1 + cx + y * sx + cz * sx * sy]
+				if cell and cell.name and cell.name:find("tree") then
+					trunk_y_count = trunk_y_count + 1
+				end
+			end
+			if trunk_y_count > 0 then
+				checked_trees = checked_trees + 1
+				assert(trunk_y_count >= 3,
+					"schematic: tree trunk must stand vertically (>=3 y cells) for " .. tostring(dec.name))
+				for _, cell in ipairs(sc.data) do
+					if cell.name == "air" then
+						assert(cell.prob == 0,
+							"schematic: air cells must use prob=0 for " .. tostring(dec.name))
+					end
+				end
+			end
+		end
+	end
+	assert(checked_trees >= 3,
+		"worldgen: expected >= 3 valid vertical tree schematics, checked " .. checked_trees)
+
+	-- 3) NPC quick-order button unfreezes _dialog_until and moves immediately
+	local npc_def = core.registered_entities["craftler_npc:villager"]
+	assert(npc_def, "npc: villager entity registered")
+	local last_vel = {x = 0, y = 0, z = 0}
+	local npc_obj = {
+		get_pos = function() return {x = 0, y = 1, z = 0} end,
+		get_velocity = function() return last_vel end,
+		set_velocity = function(_, v) last_vel = v end,
+		set_yaw = function() end,
+		set_properties = function() end,
+		set_acceleration = function() end,
+		set_animation = function() end,
+		set_hp = function() end,
+	}
+	local npc_self = {object = npc_obj, on_rightclick = npc_def.on_rightclick}
+	npc_def.on_activate(npc_self, "")
+	players["commander"] = make_player("commander")
+	npc_self._dialog_until = os.time() + 15
+	craftler_npc_show_dialog("commander", npc_self)
+	for _, cb in ipairs(field_callbacks) do
+		cb(players["commander"], "craftler_npc:chat", {explore = "Explore"})
+	end
+	assert(npc_self._dialog_until == nil,
+		"npc: clicking Explore must clear _dialog_until immediately")
+	assert(npc_self.mode == "explore", "npc: clicking Explore sets mode='explore'")
+	npc_def.on_step(npc_self, 0.2)
+	local horiz_speed = math.sqrt((last_vel.x or 0)^2 + (last_vel.z or 0)^2)
+	assert(horiz_speed > 0.5,
+		"npc: Explore mode moves immediately on first step (got speed=" .. horiz_speed .. ")")
 end
 
 -- ---------------------------------------------------------------------------

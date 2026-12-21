@@ -781,25 +781,38 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 		end
 		return
 	end
-	-- Quick-order buttons: switch mode immediately, no LLM round-trip.
+	if fields.quit then
+		pending.entity._dialog_until = nil
+		pending_dialogs[name] = nil
+		return
+	end
+	-- Quick-order buttons: unfreeze NPC immediately and close dialog so it moves right away.
 	if fields.explore then
+		pending.entity._dialog_until = nil
+		pending_dialogs[name] = nil
 		set_mode_explore(pending.entity)
-		craftler_npc_show_dialog(name, pending.entity, "Mode: Exploring")
+		core.close_formspec(name, "craftler_npc:chat")
 		return
 	end
 	if fields.delve then
+		pending.entity._dialog_until = nil
+		pending_dialogs[name] = nil
 		set_mode_delve(pending.entity, name)
-		craftler_npc_show_dialog(name, pending.entity, "Mode: Delving with you")
+		core.close_formspec(name, "craftler_npc:chat")
 		return
 	end
 	if fields.guard then
+		pending.entity._dialog_until = nil
+		pending_dialogs[name] = nil
 		set_mode_guard(pending.entity)
-		craftler_npc_show_dialog(name, pending.entity, "Mode: Guarding this spot")
+		core.close_formspec(name, "craftler_npc:chat")
 		return
 	end
 	if fields.rest then
+		pending.entity._dialog_until = nil
+		pending_dialogs[name] = nil
 		set_mode_rest(pending.entity)
-		craftler_npc_show_dialog(name, pending.entity, "Mode: Resting to recover HP")
+		core.close_formspec(name, "craftler_npc:chat")
 		return
 	end
 	if (sent_by_button or sent_by_enter) and fields.msg and fields.msg ~= "" then
