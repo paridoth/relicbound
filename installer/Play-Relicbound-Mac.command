@@ -1,16 +1,19 @@
 #!/bin/bash
 # ===========================================================================
-# Play-Relicbound-Mac.command — macOS (M1/Apple Silicon) 1-click installer &
-# launcher for Relicbound. Double-click in Finder or run from Terminal.
+# Play-Relicbound-Mac.command — macOS (Intel & Apple Silicon) 1-click
+# installer & launcher for Relicbound. Double-click in Finder or run in Terminal.
 #
-# - Ensures Luanti is installed (/Applications/Luanti.app or via Homebrew).
+# - Auto-detects Intel (x86_64) vs Apple Silicon (arm64) and installs Luanti
+#   automatically into ~/Applications/Luanti.app (no Homebrew required!).
 # - Downloads the latest Relicbound main.zip into ~/Library/Application Support/
 #   minetest/games/relicbound (replacing any old copy).
+# - Configures Minecraft-style controls, LAN NPC LLM, and Voice Bridge.
 # - Launches Luanti with the Relicbound game selected.
 # ===========================================================================
 set -e
 
 GAME_ID="relicbound"
+LUANTI_VERSION="5.18.1"
 REPO_ZIP_URL="https://github.com/paridoth/relicbound/archive/refs/heads/main.zip"
 MINETEST_DIR="$HOME/Library/Application Support/minetest"
 GAMES_DIR="$MINETEST_DIR/games"
@@ -19,30 +22,49 @@ GAME_DIR="$GAMES_DIR/$GAME_ID"
 echo "=== Relicbound launcher (macOS) ================================"
 
 # ---------------------------------------------------------------------------
-# 1) Luanti engine — check for the app bundle; install via Homebrew if missing.
+# 1) Luanti engine — locate existing app or auto-download official macOS zip.
 # ---------------------------------------------------------------------------
-LUANTI_APP=""
-if [ -d "/Applications/Luanti.app" ]; then
-	LUANTI_APP="/Applications/Luanti.app"
-elif [ -d "$HOME/Applications/Luanti.app" ]; then
-	LUANTI_APP="$HOME/Applications/Luanti.app"
-else
-	echo "Luanti not found — installing via Homebrew..."
-	if command -v brew >/dev/null 2>&1; then
-		brew install --cask luanti || true
+find_luanti_app() {
+	for candidate in \
+		"/Applications/Luanti.app" \
+		"/Applications/luanti.app" \
+		"$HOME/Applications/Luanti.app" \
+		"$HOME/Applications/luanti.app"; do
+		if [ -d "$candidate" ]; then
+			echo "$candidate"
+			return 0
+		fi
+	done
+	return 1
+}
+
+LUANTI_APP="$(find_luanti_app || true)"
+if [ -z "$LUANTI_APP" ]; then
+	ARCH="$(uname -m)"
+	if [ "$ARCH" = "arm64" ]; then
+		LUANTI_ZIP_URL="https://github.com/luanti-org/luanti/releases/download/${LUANTI_VERSION}/luanti_${LUANTI_VERSION}_macos12.3_arm64.zip"
 	else
-		echo ""
-		echo "Homebrew is not installed. Install Luanti manually:"
-		echo "  1) Install Homebrew: https://brew.sh"
-		echo "  2) Then run: brew install --cask luanti"
-		echo "Or download Luanti directly from https://www.luanti.org/"
-		echo ""
+		LUANTI_ZIP_URL="https://github.com/luanti-org/luanti/releases/download/${LUANTI_VERSION}/luanti_${LUANTI_VERSION}_macos12.3_x86_64.zip"
 	fi
-	if [ -d "/Applications/Luanti.app" ]; then
-		LUANTI_APP="/Applications/Luanti.app"
-	elif [ -d "$HOME/Applications/Luanti.app" ]; then
-		LUANTI_APP="$HOME/Applications/Luanti.app"
+	echo "Luanti not found — downloading Luanti ${LUANTI_VERSION} (${ARCH})..."
+	mkdir -p "$HOME/Applications"
+	LUANTI_TMP_ZIP="$(mktemp /tmp/luanti_mac.XXXXXX.zip)"
+	LUANTI_STAGE="$(mktemp -d /tmp/luanti_stage.XXXXXX)"
+	if curl -L --fail --progress-bar -o "$LUANTI_TMP_ZIP" "$LUANTI_ZIP_URL"; then
+		unzip -q -o "$LUANTI_TMP_ZIP" -d "$LUANTI_STAGE"
+		FOUND_APP="$(find "$LUANTI_STAGE" -maxdepth 3 -iname 'luanti.app' -type d | head -n 1)"
+		if [ -n "$FOUND_APP" ]; then
+			rm -rf "$HOME/Applications/Luanti.app" "$HOME/Applications/luanti.app"
+			mv "$FOUND_APP" "$HOME/Applications/Luanti.app"
+			xattr -dr com.apple.quarantine "$HOME/Applications/Luanti.app" 2>/dev/null || true
+			echo "Installed Luanti to $HOME/Applications/Luanti.app"
+		fi
+	elif command -v brew >/dev/null 2>&1; then
+		echo "Direct download failed — trying Homebrew..."
+		brew install --cask luanti || true
 	fi
+	rm -rf "$LUANTI_STAGE" "$LUANTI_TMP_ZIP"
+	LUANTI_APP="$(find_luanti_app || true)"
 fi
 
 if [ -z "$LUANTI_APP" ]; then
@@ -83,9 +105,12 @@ set_conf() {
 }
 set_conf "secure.http_mods" "craftler_npc"
 set_conf "craftler_npc.llm_url" "http://100.83.48.106:8080/v1/chat/completions"
-set_conf "craftler_npc.llm_model" "llama-3.1-8b-instruct"
+set_conf "craftler_npc.llm_model" "qwen3-8b"
 set_conf "craftler_npc.voice_enabled" "true"
 set_conf "craftler_npc.voice_url" "http://127.0.0.1:8765"
+set_conf "keymap_inventory" "KEY_KEY_E"
+set_conf "keymap_special1" "KEY_LCONTROL"
+set_conf "keymap_sneak" "KEY_LSHIFT"
 if ! grep -qE "^craftler_npc\.llm_api_key[[:space:]]*=" "$CONF_FILE"; then
 	LLM_KEY="${RELICBOUND_LLM_KEY:-}"
 	if [ -z "$LLM_KEY" ] && [ -t 0 ]; then
