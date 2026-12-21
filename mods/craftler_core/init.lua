@@ -241,6 +241,127 @@ core.register_node("craftler_core:leaves", {
 	groups = {snappy = 1, leaf_node = 1, flammable = 3},
 })
 
+-- Pine conifer: dark bark trunk with needle foliage -------------------------
+
+core.register_node("craftler_core:pine_tree", {
+	description = "Pine Trunk",
+	tiles = {"craftler_pine_tree.png", "craftler_pine_tree.png",
+		"craftler_pine_needles.png"},
+	groups = {tree = 1, choppy = 2, flammable = 2},
+})
+
+core.register_craft({
+	type = "shapeless",
+	output = "craftler_core:wood 4",
+	recipe = {"craftler_core:pine_tree"},
+})
+
+core.register_node("craftler_core:pine_needles", {
+	description = "Pine Needles",
+	tiles = {"craftler_pine_needles.png"},
+	drawtype = "allfaces_optional",
+	paramtype = "light",
+	sunlight_propagates = true,
+	waving = 2,
+	groups = {snappy = 1, leaf_node = 1, flammable = 3},
+})
+
+-- Red desert terrain ----------------------------------------------------------
+
+core.register_node("craftler_core:red_sand", {
+	description = "Red Sand",
+	tiles = {"craftler_red_sand.png"},
+	groups = {crumbly = 3, falling_node = 1, sand = 1},
+})
+
+core.register_node("craftler_core:red_sandstone", {
+	description = "Red Sandstone",
+	tiles = {"craftler_red_sandstone.png"},
+	groups = {cracky = 2, stone = 1},
+	drop = "craftler_core:red_sand",
+})
+
+-- Ground cover & flora ---------------------------------------------------------
+
+core.register_node("craftler_core:tall_grass", {
+	description = "Tall Grass",
+	tiles = {"craftler_tall_grass.png"},
+	drawtype = "plantlike",
+	visual_scale = 0.8,
+	paramtype = "light",
+	sunlight_propagates = true,
+	walkable = false,
+	buildable_to = true,
+	waving = 1,
+	drop = "",
+	groups = {snappy = 2, flammable = 2, grass = 1},
+})
+
+core.register_node("craftler_core:wildflower", {
+	description = "Wildflower",
+	tiles = {"craftler_wildflower.png"},
+	drawtype = "plantlike",
+	visual_scale = 0.7,
+	paramtype = "light",
+	sunlight_propagates = true,
+	walkable = false,
+	buildable_to = true,
+	waving = 1,
+	drop = "",
+	groups = {snappy = 2, flammable = 1, flower = 1},
+})
+
+core.register_node("craftler_core:glow_mushroom", {
+	description = "Glow Mushroom",
+	tiles = {"craftler_glow_mushroom.png"},
+	drawtype = "plantlike",
+	visual_scale = 0.6,
+	paramtype = "light",
+	sunlight_propagates = true,
+	walkable = false,
+	light_source = 6,
+	drop = "",
+	groups = {snappy = 2},
+})
+
+core.register_node("craftler_core:dry_shrub", {
+	description = "Dry Shrub",
+	tiles = {"craftler_dry_shrub.png"},
+	drawtype = "plantlike",
+	visual_scale = 0.8,
+	paramtype = "light",
+	sunlight_propagates = true,
+	walkable = false,
+	buildable_to = true,
+	drop = "",
+	groups = {snappy = 1, flammable = 3},
+})
+
+-- Scattered boulder: irregular mossy-rock nodebox cluster ---------------------
+
+core.register_node("craftler_core:boulder", {
+	description = "Mossy Boulder",
+	tiles = {"craftler_mossy_stone.png"},
+	drawtype = "nodebox",
+	paramtype = "light",
+	node_box = {
+		type = "fixed",
+		fixed = {
+			{-0.5, -0.5, -0.4, 0.45, 0.15, 0.4},
+			{-0.35, -0.2, -0.5, 0.3, 0.35, 0.2},
+			{-0.5, -0.35, 0.1, -0.05, 0.25, 0.5},
+			{-0.15, 0.1, -0.35, 0.4, 0.5, 0.3},
+		},
+	},
+	selection_box = {
+		type = "fixed",
+		fixed = {-0.5, -0.5, -0.5, 0.5, 0.5, 0.5},
+	},
+	sunlight_propagates = true,
+	drop = "craftler_core:cobble 2",
+	groups = {cracky = 3, stone = 1},
+})
+
 -- Mapgen aliases -----------------------------------------------------------------
 
 core.register_alias("mapgen_stone", "craftler_core:stone")
@@ -304,6 +425,45 @@ core.register_biome({
 	humidity_point = 45,
 })
 
+core.register_biome({
+	name = "craftler_pine_forest",
+	node_top = "craftler_core:grass",
+	depth_top = 1,
+	node_filler = "craftler_core:dirt",
+	depth_filler = 3,
+	node_stone = "craftler_core:stone",
+	y_min = 1,
+	y_max = 31000,
+	heat_point = 30,
+	humidity_point = 65,
+})
+
+core.register_biome({
+	name = "craftler_red_wastes",
+	node_top = "craftler_core:red_sand",
+	depth_top = 2,
+	node_filler = "craftler_core:red_sand",
+	depth_filler = 5,
+	node_stone = "craftler_core:red_sandstone",
+	y_min = 1,
+	y_max = 31000,
+	heat_point = 90,
+	humidity_point = 10,
+})
+
+core.register_biome({
+	name = "craftler_glow_mire",
+	node_top = "craftler_core:grass",
+	depth_top = 1,
+	node_filler = "craftler_core:dirt",
+	depth_filler = 3,
+	node_stone = "craftler_core:stone",
+	y_min = 1,
+	y_max = 31000,
+	heat_point = 55,
+	humidity_point = 88,
+})
+
 -- Ashland decorations -------------------------------------------------------------------
 
 core.register_decoration({
@@ -342,37 +502,202 @@ core.register_decoration({
 	fill_ratio = 0.01,
 })
 
+-- Ground cover & flora decorations ---------------------------------------------
+
+core.register_decoration({
+	name = "craftler_core:tall_grass",
+	deco_type = "simple",
+	shape = "single",
+	height = 1,
+	decoration = "craftler_core:tall_grass",
+	place_on = {"craftler_core:grass", "craftler_core:dirt"},
+	y_min = 1,
+	y_max = 31000,
+	biomes = {"craftler_grassland", "craftler_glow_mire"},
+	fill_ratio = 0.08,
+})
+
+core.register_decoration({
+	name = "craftler_core:wildflower",
+	deco_type = "simple",
+	shape = "single",
+	height = 1,
+	decoration = "craftler_core:wildflower",
+	place_on = {"craftler_core:grass"},
+	y_min = 1,
+	y_max = 31000,
+	biomes = {"craftler_grassland"},
+	fill_ratio = 0.02,
+})
+
+core.register_decoration({
+	name = "craftler_core:boulder",
+	deco_type = "simple",
+	shape = "single",
+	height = 1,
+	decoration = "craftler_core:boulder",
+	place_on = {"craftler_core:grass", "craftler_core:dirt",
+		"craftler_core:red_sand", "craftler_core:stone"},
+	y_min = 1,
+	y_max = 31000,
+	biomes = {"craftler_pine_forest", "craftler_red_wastes",
+		"craftler_highlands"},
+	fill_ratio = 0.008,
+})
+
+core.register_decoration({
+	name = "craftler_core:dry_shrub",
+	deco_type = "simple",
+	shape = "single",
+	height = 1,
+	decoration = "craftler_core:dry_shrub",
+	place_on = {"craftler_core:red_sand", "craftler_core:ash",
+		"craftler_core:sand"},
+	y_min = 1,
+	y_max = 31000,
+	biomes = {"craftler_red_wastes", "craftler_ashlands"},
+	fill_ratio = 0.025,
+})
+
+core.register_decoration({
+	name = "craftler_core:glow_mushroom",
+	deco_type = "simple",
+	shape = "single",
+	height = 1,
+	decoration = "craftler_core:glow_mushroom",
+	place_on = {"craftler_core:dirt", "craftler_core:grass"},
+	y_min = 1,
+	y_max = 31000,
+	biomes = {"craftler_glow_mire"},
+	fill_ratio = 0.02,
+})
+
 -- Tree decoration -----------------------------------------------------------------
 
-local function tree_schematic()
-	local sx, sy, sz = 5, 8, 5
-	local cx, cz = 2, 2 -- trunk column (center of 5x5 footprint, 0..4)
-	-- Flat node list in [z [y [x]]] order per the Schematic specifier docs.
+-- Tree schematics -------------------------------------------------------------
+-- Luanti schematic `data` lists are flat in [z [y [x]]] order (x varies
+-- fastest, then y, then z), so the 1-based flat index of (x, y, z) is:
+--   1 + x + y * sx + z * sx * sy
+
+-- Filled-schematic helper: every cell starts as air with force_place = false
+-- so a tree never carves ugly air cubes into hillsides.
+local function schematic_data(sx, sy, sz)
 	local data = {}
 	for i = 1, sx * sy * sz do
-		data[i] = {name = "air"}
+		data[i] = {name = "air", prob = 0, force_place = false}
 	end
+	return data
+end
+
+-- Lush rounded oak: 5-tall trunk with a layered, rounded leaf canopy.
+local function tree_schematic()
+	local sx, sy, sz = 7, 10, 7
+	local cx, cz = 3, 3 -- trunk column (center of 7x7 footprint)
+	local data = schematic_data(sx, sy, sz)
 	local function set(x, y, z, name)
 		if x < 0 or y < 0 or z < 0 or x >= sx or y >= sy or z >= sz then return end
-		data[1 + x + z * sx + y * sx * sz] = {name = name}
+		data[1 + x + y * sx + z * sx * sy] = {name = name}
 	end
-	-- Trunk: 4 tall.
-	for y = 0, 3 do
+	-- Trunk: 5 tall.
+	for y = 0, 4 do
 		set(cx, y, cz, "craftler_core:tree")
 	end
-	-- Leaf blob around the top of the trunk.
-	for dy = -1, 2 do
-		local r = dy >= 1 and 2 or 1
-		for dx = -r, r do
-			for dz = -r, r do
-				if not (dx == 0 and dz == 0 and dy <= 0) then
-					set(cx + dx, 4 + dy, cz + dz, "craftler_core:leaves")
+	-- Layered rounded crown: three squashed ellipsoid layers of leaves.
+	local function leaf_layer(y_center, rx, rz, ry)
+		for dy = -ry, ry do
+			for dx = -rx, rx do
+				for dz = -rz, rz do
+					if (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry)
+							+ (dz * dz) / (rz * rz) <= 1.0 then
+						local keep = not (dx == 0 and dz == 0)
+						if keep then
+							set(cx + dx, y_center + dy, cz + dz,
+								"craftler_core:leaves")
+						end
+					end
 				end
 			end
 		end
 	end
+	leaf_layer(5, 3, 3, 1)
+	leaf_layer(6, 2, 2, 1)
+	leaf_layer(7, 1, 1, 0)
 	-- Top tuft.
-	set(cx, 7, cz, "craftler_core:leaves")
+	set(cx, 8, cz, "craftler_core:leaves")
+	return {size = {x = sx, y = sy, z = sz}, data = data}
+end
+
+-- Tall conical pine/evergreen: 7-tall trunk in tapering needle tiers.
+local function pine_tree_schematic()
+	local sx, sy, sz = 5, 12, 5
+	local cx, cz = 2, 2
+	local data = schematic_data(sx, sy, sz)
+	local function set(x, y, z, name)
+		if x < 0 or y < 0 or z < 0 or x >= sx or y >= sy or z >= sz then return end
+		data[1 + x + y * sx + z * sx * sy] = {name = name}
+	end
+	-- Trunk: 7 tall (top node becomes the trunk's cap).
+	for y = 0, 6 do
+		set(cx, y, cz, "craftler_core:pine_tree")
+	end
+	-- Tapering tiers of needles: widest at the base, spire at the top.
+	local tiers = {
+		{y = 3, r = 2},
+		{y = 5, r = 2},
+		{y = 7, r = 1},
+		{y = 9, r = 1},
+	}
+	for _, tier in ipairs(tiers) do
+		for dx = -tier.r, tier.r do
+			for dz = -tier.r, tier.r do
+				local dist = math.abs(dx) + math.abs(dz)
+				if dist <= tier.r and not (dx == 0 and dz == 0) then
+					set(cx + dx, tier.y, cz + dz, "craftler_core:pine_needles")
+				end
+			end
+		end
+		-- Needle fringe one level below each tier for a shaggy silhouette.
+		for dx = -tier.r + 1, tier.r - 1 do
+			for dz = -tier.r + 1, tier.r - 1 do
+				if math.abs(dx) + math.abs(dz) == tier.r then
+					set(cx + dx, tier.y - 1, cz + dz, "craftler_core:pine_needles")
+				end
+			end
+		end
+	end
+	-- Spire.
+	for y = 10, 11 do
+		set(cx, y, cz, "craftler_core:pine_tree")
+		if y == 10 then
+			set(cx + 1, y, cz, "craftler_core:pine_needles")
+			set(cx - 1, y, cz, "craftler_core:pine_needles")
+			set(cx, y, cz + 1, "craftler_core:pine_needles")
+			set(cx, y, cz - 1, "craftler_core:pine_needles")
+		end
+	end
+	return {size = {x = sx, y = sy, z = sz}, data = data}
+end
+
+-- Gnarled charred deadwood: 4-5 tall crooked trunk with twisted side branches.
+local function dead_tree_schematic()
+	local sx, sy, sz = 5, 6, 5
+	local cx, cz = 2, 2
+	local data = schematic_data(sx, sy, sz)
+	local function set(x, y, z, name)
+		if x < 0 or y < 0 or z < 0 or x >= sx or y >= sy or z >= sz then return end
+		data[1 + x + y * sx + z * sx * sy] = {name = name}
+	end
+	-- Crooked 5-tall trunk (leans one node over at the top).
+	for y = 0, 3 do
+		set(cx, y, cz, "craftler_core:dead_tree")
+	end
+	set(cx, 4, cz, "craftler_core:dead_tree")
+	-- Twisted side branches.
+	set(cx + 1, 2, cz, "craftler_core:dead_tree")
+	set(cx + 1, 3, cz, "craftler_core:dead_tree")
+	if cx - 1 >= 0 then
+		set(cx - 1, 1, cz, "craftler_core:dead_tree")
+	end
 	return {size = {x = sx, y = sy, z = sz}, data = data}
 end
 
@@ -385,7 +710,31 @@ core.register_decoration({
 	y_min = 1,
 	y_max = 31000,
 	biomes = {"craftler_grassland"},
-	fill_ratio = 0.005,
+	fill_ratio = 0.008,
+})
+
+core.register_decoration({
+	name = "craftler_core:pine_tree",
+	deco_type = "schematic",
+	schematic = pine_tree_schematic(),
+	flags = "place_center_x, place_center_z",
+	place_on = {"craftler_core:grass"},
+	y_min = 1,
+	y_max = 31000,
+	biomes = {"craftler_pine_forest", "craftler_highlands"},
+	fill_ratio = 0.012,
+})
+
+core.register_decoration({
+	name = "craftler_core:deadwood",
+	deco_type = "schematic",
+	schematic = dead_tree_schematic(),
+	flags = "place_center_x, place_center_z",
+	place_on = {"craftler_core:dirt", "craftler_core:grass"},
+	y_min = 1,
+	y_max = 31000,
+	biomes = {"craftler_glow_mire"},
+	fill_ratio = 0.01,
 })
 
 core.log("action", "registered starter nodes, biomes, and tree decoration")
