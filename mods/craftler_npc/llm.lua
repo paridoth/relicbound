@@ -33,6 +33,7 @@ function LLM.new(http_api, config)
 			messages = messages,
 			max_tokens = cfg.max_tokens or 180,
 			temperature = 0.8,
+			chat_template_kwargs = {enable_thinking = false},
 		})
 
 		self.in_flight[npc_id] = true
