@@ -47,6 +47,11 @@ vector = {
 	end,
 }
 
+-- Test-controllable fake clock + recipe/chatcommand capture tables ---------------
+local fake_now_us = {t = 0}
+local craft_recipes = {}
+local registered_commands = {}
+
 -- PseudoRandom: strict Luanti semantics — ONLY :next(lo, hi), NOT callable! ----
 function PseudoRandom(seed)
 	seed = math.floor(tonumber(seed) or 1)
@@ -225,6 +230,9 @@ local function make_player(name)
 			room_for_item = function() return true end,
 		}
 	end
+	function p:get_look_dir() return {x = 0, y = 0, z = 1} end
+	function p:set_look_horizontal() end
+	function p:set_physics_override() end
 	function p:hud_add() return 1 end
 	function p:hud_change() end
 	return p
@@ -291,6 +299,9 @@ core = {
 	end,
 
 	chat_send_player = function(name, msg) chat_log[#chat_log + 1] = {name, msg} end,
+
+	-- Test-controllable wall clock (seconds-resolution via get_us_time).
+	get_us_time = function() return fake_now_us.t * 1e6 end,
 	chat_send_all = function(msg) chat_log[#chat_log + 1] = {"*", msg} end,
 
 	settings = {get = function(_, _) return nil end, get_bool = function() return false end},
@@ -344,14 +355,17 @@ core = {
 	swap_node = function() end,
 
 	register_abm = function() end,
-	register_craft = function() end,
+	register_craft = function(def) craft_recipes[#craft_recipes + 1] = def end,
+
 	register_on_player_hpchange = function() end,
 	register_on_leaveplayer = function() end,
 	register_node = function(name, def) core.registered_nodes[name] = def end,
 	register_craftitem = function(name, def) core.registered_items[name] = def end,
 	register_tool = function(name, def) core.registered_items[name] = def end,
 	register_entity = function(name, def) core.registered_entities[name] = def end,
-	register_chatcommand = function() end,
+	register_chatcommand = function(name, def)
+		registered_commands[name] = def
+	end,
 	register_on_joinplayer = function() end,
 	register_on_newplayer = function() end,
 	register_on_generated = function() end,
@@ -1029,6 +1043,74 @@ do
 	local horiz_speed = math.sqrt((last_vel.x or 0)^2 + (last_vel.z or 0)^2)
 	assert(horiz_speed > 0.5,
 		"npc: Explore mode moves immediately on first step (got speed=" .. horiz_speed .. ")")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST 15 (M36): Recall Stone & Town Portal Scrolls
+-- ---------------------------------------------------------------------------
+do
+	-- Item + node registration surface.
+	local rs = core.registered_items["craftler_core:recall_stone"]
+	assert(rs and rs.inventory_image == "craftler_rad_crystal.png"
+		and rs.stack_max == 1, "core: recall_stone registered (violet crystal, stack 1)")
+	local tp = core.registered_nodes["craftler_core:town_portal"]
+	assert(tp and tp.drawtype == "glasslike" and tp.walkable == false
+		and tp.light_source == 12 and tp.tiles[1] == "dim_portal.png",
+		"core: town_portal is a walk-through glowing portal node")
+	local scroll = core.registered_items["craftler_core:town_portal_scroll"]
+	assert(scroll and scroll.inventory_image == "craftler_lore_book.png"
+		and type(scroll.on_use) == "function",
+		"core: town_portal_scroll registered with on_use")
+
+	-- Recipes.
+	local found_stone, found_scroll = false, false
+	for _, rec in ipairs(craft_recipes) do
+		if rec.output == "craftler_core:recall_stone" then found_stone = true end
+		if rec.output == "craftler_core:town_portal_scroll" and rec.type == "shapeless"
+			and #rec.recipe == 3 then found_scroll = true end
+	end
+	assert(found_stone, "core: shaped recall_stone recipe registered")
+	assert(found_scroll, "core: shapeless town_portal_scroll recipe registered")
+	assert(registered_commands["recall"], "core: /recall chatcommand registered")
+
+	-- set_recall saves the waypoint; use_recall teleports + 60s cooldown.
+	fake_now_us.t = 1000 -- start the fake clock at t=1000s
+	players["wayfinder"] = make_player("wayfinder")
+	local wayfinder = players["wayfinder"]
+	wayfinder:set_pos({x = 10, y = 3, z = -5}) -- attune at the waypoint
+	assert(craftler_core.set_recall(wayfinder),
+		"core: set_recall persists recall_pos in player meta")
+	assert(wayfinder:get_meta():get_string("recall_pos"):find("10", 1, true),
+		"core: recall_pos stored via core.pos_to_string")
+
+	wayfinder:set_pos({x = 400, y = 20, z = -90}) -- wander off into the wilds
+	assert(craftler_core.use_recall(wayfinder),
+		"core: first use_recall teleports without cooldown blocking")
+	assert(wayfinder.pos.x == 10 and wayfinder.pos.z == -5,
+		"core: player warps to the saved waypoint")
+	assert(not craftler_core.use_recall(wayfinder),
+		"core: second use_recall within 60s is blocked by cooldown")
+	fake_now_us.t = fake_now_us.t + 61
+	assert(craftler_core.use_recall(wayfinder),
+		"core: use_recall succeeds again after the 60s cooldown expires")
+
+	-- Town portal scroll consumes a scroll and opens a self-removing portal.
+	players["scrier"] = make_player("scrier")
+	local scrier = players["scrier"]
+	local held = ItemStack("craftler_core:town_portal_scroll 3")
+	local ret = core.registered_items["craftler_core:town_portal_scroll"].on_use(held, scrier)
+	assert(ret:get_count() == 2, "core: using a scroll consumes exactly one")
+	assert(chat_log[#chat_log] and chat_log[#chat_log][2]:find("portal", 1, true),
+		"core: opening the portal notifies the player")
+	assert(type(core.registered_nodes["craftler_core:town_portal"].on_timer) == "function",
+		"core: town_portal self-removes via on_timer (30s)")
+
+	-- Right-clicking / stepping into the portal warps to Sanctuary.
+	craftler_core.set_sanctuary_pos({x = 100, y = 4, z = 200})
+	local tp_def = core.registered_nodes["craftler_core:town_portal"]
+	tp_def.on_rightclick({x = 0, y = 1, z = 0}, {name = "craftler_core:town_portal"}, scrier)
+	assert(scrier.pos.x == 100 and scrier.pos.z == 200,
+		"core: right-clicking town_portal warps player to Sanctuary")
 end
 
 -- ---------------------------------------------------------------------------

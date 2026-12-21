@@ -1116,3 +1116,6 @@ dofile(modpath .. "/stash.lua")
 
 -- Co-op, Ghost Mode (/ghost), & Adventurer Gravestones ----------------------
 dofile(modpath .. "/coop.lua")
+
+-- Recall Stone & Town Portal Scrolls (M36) -----------------------------------
+dofile(modpath .. "/recall.lua")
