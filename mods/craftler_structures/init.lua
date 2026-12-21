@@ -766,3 +766,7 @@ dofile(modpath .. "/traps.lua")
 -- M44: Interactive Vault Terminal Hacking (Fallout) — wires an
 -- on_rightclick formspec onto craftler_structures:console.
 dofile(modpath .. "/hacking.lua")
+
+-- M48: World Wonders at the Sanctuary Estate (Civ 4) — monumental
+-- snap-build wonders with permanent server-wide co-op buffs.
+dofile(modpath .. "/wonders.lua")

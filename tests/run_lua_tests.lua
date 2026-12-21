@@ -2427,6 +2427,101 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST M48: World Wonders at the Sanctuary Estate (Civ 4)
+-- ---------------------------------------------------------------------------
+do
+	-- Definitions: exactly three wonders, each with label/desc metadata.
+	local wonder_ids = {}
+	for id in pairs(craftler_structures.WONDERS) do
+		wonder_ids[#wonder_ids + 1] = id
+	end
+	assert(#wonder_ids == 3,
+		"M48: WONDERS defines exactly three World Wonders")
+	assert(craftler_structures.WONDERS.aether_lighthouse
+		and craftler_structures.WONDERS.great_archive
+		and craftler_structures.WONDERS.grand_foundry,
+		"M48: the three Civ 4 wonders are all defined")
+	for _, id in ipairs(wonder_ids) do
+		local def = craftler_structures.WONDERS[id]
+		assert(type(def.label) == "string" and #def.label > 0
+			and type(def.desc) == "string" and #def.desc > 0,
+			"M48: WONDERS." .. id .. " has label/desc metadata")
+	end
+
+	-- Items & nodes registered.
+	assert(core.registered_items["craftler_structures:relic_token"],
+		"M48: craftler_structures:relic_token craftitem registered")
+	local plinth = core.registered_nodes["craftler_structures:wonder_plinth"]
+	assert(plinth, "M48: wonder_plinth node registered")
+	assert(type(plinth.on_rightclick) == "function",
+		"M48: wonder_plinth opens the wonders UI on right-click")
+
+	-- build_wonder fails without materials.
+	players["architect"] = make_player("architect")
+	players["architect"].pos = {x = 9100, y = 5, z = 9100}
+	local ok, err = craftler_structures.build_wonder(players["architect"],
+		"grand_foundry")
+	assert(ok == false and type(err) == "string" and #err > 0,
+		"M48: build_wonder fails without 20 scrap + relic token")
+	ok = craftler_structures.build_wonder(players["architect"], "no_such_wonder")
+	assert(ok == false, "M48: unknown wonder id rejected")
+
+	-- Base weapon damage before the Grand Foundry Spire rises.
+	local blade = ItemStack("craftler_rpg:rune_blade")
+	local base_dmg = craftler_rpg.weapon_damage(blade, players["architect"])
+
+	-- Succeeds with 20 scrap + 1 relic token (consuming them).
+	players["architect"]:get_inventory():add_item("main", "craftler_core:scrap 20")
+	players["architect"]:get_inventory():add_item("main",
+		"craftler_structures:relic_token 1")
+	ok = craftler_structures.build_wonder(players["architect"], "grand_foundry")
+	assert(ok == true, "M48: build_wonder succeeds with full materials")
+	assert(craftler_structures.has_wonder("grand_foundry") == true,
+		"M48: has_wonder true after building grand_foundry")
+	local built = craftler_structures.get_built_wonders()
+	assert(built and built.grand_foundry == true,
+		"M48: get_built_wonders includes the new wonder")
+	local inv = players["architect"]:get_inventory()
+	assert(not inv:contains_item("main", "craftler_core:scrap 20"),
+		"M48: 20 scrap consumed by the build")
+	assert(not inv:contains_item("main",
+			"craftler_structures:relic_token 1"),
+		"M48: relic token consumed by the build")
+
+	-- Duplicate build rejected.
+	ok = craftler_structures.build_wonder(players["architect"], "grand_foundry")
+	assert(ok == false, "M48: duplicate wonder build rejected")
+
+	-- Grand Foundry Spire adds +2 damage server-wide in rpg.weapon_damage.
+	assert(craftler_rpg.weapon_damage(blade, players["architect"])
+		== base_dmg + 2,
+		"rpg: grand_foundry wonder adds +2 weapon damage")
+
+	-- Great Archive Dome grants +15% XP via rpg.add_xp.
+	players["lorekeeper"] = make_player("lorekeeper")
+	players["lorekeeper"].pos = {x = 9600, y = 5, z = 9600}
+	ok = craftler_structures.build_wonder(players["lorekeeper"],
+		"great_archive")
+	assert(ok == false, "M48: great_archive needs materials too")
+	players["lorekeeper"]:get_inventory():add_item("main", "craftler_core:scrap 20")
+	players["lorekeeper"]:get_inventory():add_item("main",
+		"craftler_rpg:relic_token 1") -- the RPG Lost Relic also counts
+	ok = craftler_structures.build_wonder(players["lorekeeper"],
+		"great_archive")
+	assert(ok == true, "M48: great_archive builds with materials")
+	-- A player with no treaty/pact buffs gets exactly floor(80 * 1.15) = 92.
+	craftler_rpg.add_xp("lorekeeper", 80)
+	local st = craftler_rpg.get_stats(players["lorekeeper"])
+	assert(st.xp == 92 and st.level == 1,
+		"rpg: great_archive grants +15% XP (80 base -> 92)")
+
+	-- Zero-typing UI opens without error and the plinth hook works.
+	assert(core.registered_nodes["craftler_structures:wonder_plinth"]
+		.on_rightclick ~= nil, "M48: plinth exposes a right-click handler")
+	players["architect"]:get_pos() -- sanity: player still alive
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))

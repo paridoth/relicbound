@@ -548,7 +548,7 @@ local function mansion_formspec(name)
 	if craftler_core.is_ghost and craftler_core.is_ghost(name) then
 		free = " (ghost mode — wings are FREE!)"
 	end
-	local fs = "formspec_version[4]size[7,6.0]"
+	local fs = "formspec_version[4]size[7,7.2]"
 		.. "label[0.4,0.4;Sanctuary Mansion Wing Builder]"
 		.. ("label[0.4,0.85;%s]"):format(core.formspec_escape(
 			free ~= "" and free or ("Each wing costs %d Salvaged Scrap"):format(wing_cost())))
@@ -565,6 +565,9 @@ local function mansion_formspec(name)
 			y, w.key, core.formspec_escape(labels[w.key]))
 		y = y + 0.85
 	end
+	-- M48: one-click jump to the World Wonders kiosk UI.
+	fs = fs .. ("button[0.5,%.2f;6,0.75;open_wonders_ui;World Wonders (Civ 4)]")
+		:format(y)
 	return fs
 end
 

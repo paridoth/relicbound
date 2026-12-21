@@ -120,6 +120,11 @@ function rpg.add_xp(player_name, amount)
 			and craftler_factions.has_any_treaty(player_name, "research_pact") then
 		amount = math.floor((amount or 0) * 1.20)
 	end
+	-- M48: the Great Archive Dome World Wonder grants +15% XP server-wide.
+	if craftler_structures and craftler_structures.has_wonder
+			and craftler_structures.has_wonder("great_archive") then
+		amount = math.floor((amount or 0) * 1.15)
+	end
 	grant_xp(player_name, amount)
 	if craftler_core and craftler_core.get_coop_allies then
 		local share = math.floor((amount or 0) * 0.5)
@@ -333,6 +338,11 @@ function rpg.weapon_damage(itemstack, player)
 		if shrine_buff and shrine_buff.dmg_bonus then
 			dmg = dmg + shrine_buff.dmg_bonus
 		end
+	end
+	-- M48: the Grand Foundry Spire World Wonder grants +2 damage server-wide.
+	if craftler_structures and craftler_structures.has_wonder
+			and craftler_structures.has_wonder("grand_foundry") then
+		dmg = dmg + 2
 	end
 	return dmg
 end
