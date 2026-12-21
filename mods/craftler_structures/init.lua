@@ -753,5 +753,8 @@ core.register_on_joinplayer(function(player)
 	end)
 end)
 
+-- Wilderness Shrines: interactive buff nodes & aura API (Milestone M40).
+dofile(core.get_modpath(modname) .. "/shrines.lua")
+
 -- Sanctuary Mansion safe zone (Milestone 24).
 dofile(core.get_modpath(modname) .. "/sanctuary.lua")

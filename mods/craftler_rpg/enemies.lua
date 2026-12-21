@@ -68,6 +68,118 @@ local ENEMY_DEFS = {
 	},
 }
 
+-- ---------------------------------------------------------------------------
+-- Milestone M40: Elite / Champion monster packs
+-- ---------------------------------------------------------------------------
+
+rpg.ELITE_AFFIXES = {
+	swift = {id = "swift", label = "Swift", speed_mult = 1.35},
+	berserk = {id = "berserk", label = "Berserk", bonus_damage = 3},
+	thorns = {id = "thorns", label = "Thorns", reflect = 2},
+	arcane_shielded = {
+		id = "arcane_shielded", label = "Arcane-Shielded",
+		punch_reduction = 2, min_damage = 1,
+	},
+}
+
+local ELITE_AFFIX_IDS = {"swift", "berserk", "thorns", "arcane_shielded"}
+
+-- Named bosses never roll Elite.
+local BOSS_KEYS = {boss_overseer = true, boss_colossus = true}
+
+---Human-readable mob name from a mobs_redo entity (via ENEMY_DEFS).
+local function mob_display_name(ent)
+	local raw = tostring((ent and (ent.name or ent._name)) or "")
+	local key = raw:match("^[^:]+:(.+)$") or raw
+	local def = ENEMY_DEFS[key]
+	if def and def.desc then return def.desc end
+	return (key:gsub("^boss_", ""):gsub("_", " "))
+end
+
+---Promote a mobs_redo entity into an Elite champion: 1.6x HP, golden
+---"[Affix] Name" nametag and affix combat effects. Works with a live mob
+---entity (self) or any table exposing hp/hp_max for tests.
+function rpg.promote_to_elite(ent, affix_id)
+	if type(ent) ~= "table" then return nil end
+	local affix = rpg.ELITE_AFFIXES[affix_id]
+		or rpg.ELITE_AFFIXES[ELITE_AFFIX_IDS[math.random(#ELITE_AFFIX_IDS)]]
+	if not affix then return nil end
+
+	ent._elite = true
+	ent._elite_affix = affix
+
+	-- Scale max HP by 1.6x (rounded up); heal the added amount too.
+	local old_max = (ent.prop and ent.prop.hp_max) or ent.hp_max
+	if type(old_max) == "number" then
+		local new_max = math.ceil(old_max * 1.6)
+		if ent.prop then
+			ent.prop.hp_max = new_max
+		else
+			ent.hp_max = new_max
+		end
+		local cur = ent.health or ent.hp
+		if type(cur) == "number" and cur > 0 then
+			local healed = math.min(new_max, cur + (new_max - old_max))
+			if ent.prop then
+				ent.health = healed
+			else
+				ent.hp = healed
+			end
+		end
+	end
+
+	-- Golden/amber nametag: "[<Affix>] <Name>".
+	local tag = ("[%s] %s"):format(affix.label, mob_display_name(ent))
+	ent.nametag = tag -- mobs_redo's periodic nametag refresh picks this up.
+	if ent.object and ent.object.set_properties then
+		ent.object:set_properties({nametag = tag, nametag_color = "#FFBF00"})
+	end
+
+	-- Affix combat effects (all guarded so mocks survive).
+	if affix.id == "swift" then
+		for _, field in ipairs({"run_velocity", "walk_velocity"}) do
+			if type(ent[field]) == "number" then
+				ent[field] = ent[field] * affix.speed_mult
+			end
+		end
+	elseif affix.id == "berserk" then
+		if type(ent.damage) == "number" then
+			ent.damage = ent.damage + affix.bonus_damage
+		end
+	elseif affix.id == "thorns" then
+		-- Reflects 2 damage back to the melee attacker on punch.
+		ent.do_punch = function(self, hitter)
+			if self._elite_affix ~= affix then return end
+			if hitter and hitter.get_hp and not self._thorns_busy then
+				local hp = hitter:get_hp()
+				if type(hp) == "number" and hp > affix.reflect then
+					self._thorns_busy = true
+					hitter:set_hp(hp - affix.reflect)
+					self._thorns_busy = false
+				end
+			end
+		end
+	elseif affix.id == "arcane_shielded" then
+		-- Incoming punch damage is reduced by 2 (minimum 1): cancel the
+		-- engine's default damage pass and apply the reduced amount.
+		ent.do_punch = function(self, hitter, _tflp, _tool_caps, _dir,
+				damage)
+			if self._elite_affix ~= affix then return end
+			local dmg = math.max(affix.min_damage,
+				math.floor(damage or 1) - affix.punch_reduction)
+			self.health = (self.health or 0) - dmg
+			if self.check_for_death then
+				self:check_for_death({type = "punch", puncher = hitter})
+			end
+			return false -- suppress the full-damage pass.
+		end
+	end
+
+	core.log("action", ("Elite champion promoted (%s): %s")
+		:format(affix.label, tostring(ent.name)))
+	return ent
+end
+
 ---Award XP (and sometimes loot) to the nearest player when an enemy dies.
 local function on_enemy_die(key, def, self)
 	local pos = self.object:get_pos()
@@ -82,9 +194,31 @@ local function on_enemy_die(key, def, self)
 		end
 	end
 
+	-- M40: Elite champions always drop tier-2+ loot and a socketed rune.
+	if self._elite then
+		local elite_stack = rpg.roll_loot(2)
+		if elite_stack then
+			core.add_item(pos, elite_stack) -- luacheck: ignore
+		end
+		if math.random(3) == 1 then
+			local runes = {"rune_vampiric", "rune_shock", "rune_frost",
+				"rune_arcane"}
+			core.add_item(pos,
+				"craftler_rpg:" .. runes[math.random(#runes)]) -- luacheck: ignore
+		end
+	end
+
 	if nearest then
 		local name = nearest:get_player_name()
 		rpg.add_xp(name, def.xp)
+		-- Shrine of Fortune (M40): guaranteed bonus scrap per kill while
+		-- the 45s buff is active.
+		if craftler_structures and craftler_structures.get_shrine_buff then
+			local shrine_buff = craftler_structures.get_shrine_buff(name)
+			if shrine_buff and shrine_buff.fortune then
+				core.add_item(pos, {name = "craftler_core:scrap", count = 3}) -- luacheck: ignore
+			end
+		end
 		-- Feed the kill into procedural faction quests, if loaded.
 		if craftler_quests and craftler_quests.on_enemy_killed then
 			craftler_quests.on_enemy_killed(name, "craftler_rpg:" .. key)
@@ -162,6 +296,15 @@ for key, def in pairs(ENEMY_DEFS) do
 		},
 		on_die = function(self)
 			on_enemy_die(key, def, self)
+		end,
+		-- M40: on first activation, 20% of non-boss wilderness enemies are
+		-- promoted to Elite champions with a glowing nametag affix.
+		on_activate = function(self)
+			if BOSS_KEYS[key] or self._elite then return end
+			if math.random() < 0.20 then
+				rpg.promote_to_elite(self,
+					ELITE_AFFIX_IDS[math.random(#ELITE_AFFIX_IDS)])
+			end
 		end,
 	})
 end

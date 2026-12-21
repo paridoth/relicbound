@@ -99,8 +99,15 @@ local function grant_xp(player_name, amount)
 end
 
 ---Adds XP to a player; when craftler_core is available, nearby co-op allies
----also receive a 50% share of the XP.
+---also receive a 50% share of the XP. Shrine of Wisdom (M40) buffs grant
+---+50% XP while active.
 function rpg.add_xp(player_name, amount)
+	if craftler_structures and craftler_structures.get_shrine_buff then
+		local shrine_buff = craftler_structures.get_shrine_buff(player_name)
+		if shrine_buff and shrine_buff.xp_mult then
+			amount = math.floor((amount or 0) * shrine_buff.xp_mult)
+		end
+	end
 	grant_xp(player_name, amount)
 	if craftler_core and craftler_core.get_coop_allies then
 		local share = math.floor((amount or 0) * 0.5)
@@ -268,6 +275,14 @@ function rpg.weapon_damage(itemstack, player)
 			dmg = dmg + math.max(stats.tech, stats.arcane) - 1
 		else
 			dmg = dmg + stats.might - 1
+		end
+	end
+	-- Shrine of Fury (M40): +4 bonus damage while the buff is active.
+	if player and craftler_structures and craftler_structures.get_shrine_buff then
+		local shrine_buff =
+			craftler_structures.get_shrine_buff(player:get_player_name())
+		if shrine_buff and shrine_buff.dmg_bonus then
+			dmg = dmg + shrine_buff.dmg_bonus
 		end
 	end
 	return dmg

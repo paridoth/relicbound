@@ -1576,6 +1576,116 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST 20 (M40): Elite / Champion monster packs & Wilderness Shrines
+-- ---------------------------------------------------------------------------
+do
+	-- Load the wilderness shrine module the way craftler_structures/init.lua
+	-- does in-game.
+	current_mod = "craftler_structures"
+	dofile(MODS .. "/craftler_structures/shrines.lua")
+
+	-- Elite affix table: exactly the four M40 affixes with the right numbers.
+	local EA = craftler_rpg.ELITE_AFFIXES
+	assert(type(EA) == "table", "rpg: ELITE_AFFIXES table defined")
+	assert(EA.swift and EA.swift.speed_mult == 1.35,
+		"rpg: Swift affix grants 1.35x speed")
+	assert(EA.berserk and EA.berserk.bonus_damage == 3,
+		"rpg: Berserk affix adds +3 bonus damage")
+	assert(EA.thorns and EA.thorns.reflect == 2,
+		"rpg: Thorns affix reflects 2 punch damage")
+	assert(EA.arcane_shielded and EA.arcane_shielded.punch_reduction == 2
+		and EA.arcane_shielded.min_damage == 1,
+		"rpg: Arcane-Shielded reduces punch damage by 2 (min 1)")
+
+	-- promote_to_elite: 1.6x HP (rounded up), nametag, affix recorded.
+	local champ = {name = "craftler_rpg:vault_bot", hp_max = 20, hp = 20}
+	craftler_rpg.promote_to_elite(champ, "berserk")
+	assert(champ._elite == true, "rpg: promote_to_elite sets _elite")
+	assert(champ._elite_affix == EA.berserk,
+		"rpg: promote_to_elite records the affix on the entity")
+	assert(champ.hp_max == 32, "rpg: elite HP scales by 1.6x (ceil)")
+	assert(champ.hp == 32,
+		"rpg: elite current HP heals by the scaled amount")
+	assert(type(champ.nametag) == "string"
+		and champ.nametag:find("%[Berserk%]", 1, false),
+		"rpg: elite nametag carries the [Berserk] affix prefix")
+	assert(champ.nametag:find("Vault Bot", 1, true),
+		"rpg: elite nametag keeps the base mob name")
+	-- Swift promotes and speeds up movement fields.
+	local swiftling = {name = "craftler_rpg:ash_stalker", hp_max = 28,
+		hp = 28, run_velocity = 3.0}
+	craftler_rpg.promote_to_elite(swiftling, "swift")
+	assert(math.abs(swiftling.run_velocity - 3.0 * 1.35) < 1e-6,
+		"rpg: Swift elite gets 1.35x run velocity")
+	-- mobs_redo-style entity (prop table) is handled too.
+	local redo_mob = {name = "craftler_rpg:wasteland_raider",
+		prop = {hp_max = 25}, health = 25}
+	craftler_rpg.promote_to_elite(redo_mob, "thorns")
+	assert(redo_mob.prop.hp_max == math.ceil(25 * 1.6)
+		and redo_mob.health == math.ceil(25 * 1.6),
+		"rpg: promote works on mobs_redo prop/health entities")
+
+	-- All four wilderness shrine nodes are registered and interactive.
+	for node_name, label in pairs({
+		shrine_combat = "Shrine of Fury",
+		shrine_xp = "Shrine of Wisdom",
+		shrine_regen = "Shrine of Vitality",
+		shrine_fortune = "Shrine of Fortune",
+	}) do
+		local nd = core.registered_nodes["craftler_structures:" .. node_name]
+		assert(nd, "shrines: " .. node_name .. " node registered")
+		assert(nd.description == label,
+			"shrines: " .. node_name .. " has the right description")
+		assert(type(nd.on_rightclick) == "function",
+			"shrines: " .. node_name .. " is right-click interactive")
+	end
+
+	-- Wilderness mapgen decoration for natural shrine placement.
+	local wilds = 0
+	for _, d in ipairs(registered_decorations) do
+		if tostring(d.name):find("craftler_structures:wilds_shrine_", 1, true)
+				or tostring(d.name):find("wilds_", 1, true) then
+			wilds = wilds + 1
+		end
+	end
+	assert(wilds >= 4, "shrines: wilderness shrine decorations registered")
+
+	-- activate_shrine grants a timed buff stored per player name.
+	local acolyte = make_player("acolyte")
+	players["acolyte"] = acolyte
+	local ok = craftler_structures.activate_shrine("combat", acolyte)
+	assert(ok, "shrines: activate_shrine succeeds")
+	local buff = craftler_structures.get_shrine_buff("acolyte")
+	assert(type(buff) == "table" and buff.type == "combat"
+		and buff.expires_at > os.time(),
+		"shrines: combat blessing is active and expires in the future")
+	-- Per-node 120s recharge cooldown blocks instant re-activation.
+	local pos = {x = 10, y = 5, z = -3}
+	ok = craftler_structures.activate_shrine("xp", acolyte, pos)
+	assert(ok, "shrines: first activation on a node succeeds")
+	ok = craftler_structures.activate_shrine("xp", acolyte, pos)
+	assert(not ok,
+		"shrines: same node re-activates within the 120s recharge window")
+
+	-- Shrine of Wisdom (+50% XP) feeds into rpg.add_xp.
+	local xp_blessed = make_player("xp_blessed")
+	players["xp_blessed"] = xp_blessed
+	craftler_structures.activate_shrine("xp", xp_blessed)
+	craftler_rpg.add_xp("xp_blessed", 100)
+	local st = craftler_rpg.get_stats(xp_blessed)
+	-- 100 * 1.5 = 150 XP: one level-up (needs 100), 50 XP left over.
+	assert(st.level == 2 and st.xp == 50,
+		"rpg: Shrine of Wisdom boosts XP gain by 50%")
+
+	-- Shrine of Fury (+4 damage) feeds into weapon damage.
+	local blade = ItemStack("craftler_rpg:rune_blade")
+	local base_dmg = craftler_rpg.weapon_damage(blade, xp_blessed)
+	craftler_structures.activate_shrine("combat", xp_blessed)
+	assert(craftler_rpg.weapon_damage(blade, xp_blessed) == base_dmg + 4,
+		"rpg: Shrine of Fury adds +4 damage while active")
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))
