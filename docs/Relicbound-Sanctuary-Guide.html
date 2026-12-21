@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Relicbound — Sanctuary &amp; Peaceful Play Guidebook</title>
+<style>
+  @page {
+    size: letter;
+    margin: 0.42in 0.48in;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: "Inter", "Segoe UI", "Roboto", "Helvetica Neue", Arial, sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+    font-size: 10pt;
+    line-height: 1.38;
+  }
+
+  .page {
+    width: 100%;
+    height: 9.85in;
+    position: relative;
+    page-break-after: always;
+    break-after: page;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  /* Page Header Bar */
+  .page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 14px;
+    border-radius: 8px;
+    color: #ffffff;
+    margin-bottom: 12px;
+  }
+
+  .page-header .sec-tag {
+    font-size: 8.2pt;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0.9;
+  }
+
+  .page-header h1 {
+    margin: 0;
+    font-size: 15.5pt;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+
+  .page-header .pg-badge {
+    background: rgba(255, 255, 255, 0.22);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 9.2pt;
+  }
+
+  /* Section Themes */
+  .theme-emerald { background: linear-gradient(135deg, #065f46, #10b981); }
+  .theme-teal    { background: linear-gradient(135deg, #0f766e, #14b8a6); }
+  .theme-indigo  { background: linear-gradient(135deg, #1e3a8a, #3b82f6); }
+  .theme-amber   { background: linear-gradient(135deg, #b45309, #f59e0b); }
+  .theme-purple  { background: linear-gradient(135deg, #5b21b6, #8b5cf6); }
+  .theme-rose    { background: linear-gradient(135deg, #9f1239, #f43f5e); }
+  .theme-slate   { background: linear-gradient(135deg, #0f172a, #475569); }
+
+  /* Cover Hero */
+  .cover-banner {
+    background: linear-gradient(135deg, #064e3b 0%, #0f766e 55%, #1e3a8a 100%);
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 24px 26px;
+    margin-bottom: 14px;
+    border-bottom: 5px solid #fbbf24;
+  }
+
+  .cover-kicker {
+    font-size: 8.8pt;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: #fde68a;
+    margin-bottom: 5px;
+  }
+
+  .cover-title {
+    margin: 0 0 6px 0;
+    font-size: 27pt;
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    line-height: 1.08;
+  }
+
+  .cover-sub {
+    margin: 0;
+    font-size: 11.2pt;
+    color: #e2e8f0;
+    font-weight: 500;
+  }
+
+  h2 {
+    font-size: 11.5pt;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 10px 0 6px 0;
+    padding-bottom: 3px;
+    border-bottom: 2px solid #e2e8f0;
+  }
+
+  h3 {
+    font-size: 10pt;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 0 0 4px 0;
+  }
+
+  p {
+    margin: 0 0 6px 0;
+  }
+
+  /* Index Table */
+  .index-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0 5px;
+    margin-top: 4px;
+  }
+
+  .index-table td {
+    padding: 7.5px 11px;
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: middle;
+  }
+
+  .index-table td:first-child {
+    border-left: 5px solid #10b981;
+    border-radius: 6px 0 0 6px;
+    width: 52px;
+    font-weight: 800;
+    font-size: 10.5pt;
+    text-align: center;
+    color: #065f46;
+  }
+
+  .index-table td:last-child {
+    border-right: 1px solid #e2e8f0;
+    border-radius: 0 6px 6px 0;
+    width: 76px;
+    text-align: right;
+    font-weight: 800;
+    font-size: 10.5pt;
+    color: #0f172a;
+  }
+
+  .idx-teal td:first-child    { border-left-color: #14b8a6; color: #0f766e; }
+  .idx-indigo td:first-child  { border-left-color: #3b82f6; color: #1e3a8a; }
+  .idx-emerald td:first-child { border-left-color: #10b981; color: #065f46; }
+  .idx-amber td:first-child   { border-left-color: #f59e0b; color: #b45309; }
+  .idx-rose td:first-child    { border-left-color: #f43f5e; color: #9f1239; }
+  .idx-purple td:first-child  { border-left-color: #8b5cf6; color: #5b21b6; }
+  .idx-slate td:first-child   { border-left-color: #475569; color: #0f172a; }
+
+  .idx-title {
+    font-weight: 800;
+    font-size: 10.2pt;
+    color: #0f172a;
+    display: block;
+  }
+
+  .idx-desc {
+    font-size: 8.8pt;
+    color: #475569;
+  }
+
+  /* Tables */
+  table.clean {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 5px 0 8px 0;
+    font-size: 9.2pt;
+  }
+
+  table.clean th {
+    background: #f1f5f9;
+    color: #0f172a;
+    text-align: left;
+    padding: 5px 8px;
+    font-weight: 700;
+    border-bottom: 2px solid #cbd5e1;
+  }
+
+  table.clean td {
+    padding: 4.5px 8px;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: top;
+  }
+
+  table.clean tr:nth-child(even) td {
+    background: #f8fafc;
+  }
+
+  /* Keycaps & Code */
+  kbd {
+    display: inline-block;
+    padding: 1.5px 6px;
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: #0f172a;
+    background: #f1f5f9;
+    border: 1px solid #94a3b8;
+    border-bottom: 2px solid #64748b;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  code {
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 8.8pt;
+    font-weight: 700;
+    background: #eef2ff;
+    color: #1e3a8a;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  /* Grids */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 5px;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 9px;
+    margin-top: 5px;
+  }
+
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-top: 5px;
+  }
+
+  .grid-5 {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 7px;
+    margin-top: 5px;
+  }
+
+  /* Cards & Callouts */
+  .card {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+
+  .card-accent-emerald { border-top: 4px solid #10b981; }
+  .card-accent-teal    { border-top: 4px solid #14b8a6; }
+  .card-accent-blue    { border-top: 4px solid #3b82f6; }
+  .card-accent-amber   { border-top: 4px solid #f59e0b; }
+  .card-accent-rose    { border-top: 4px solid #f43f5e; }
+  .card-accent-purple  { border-top: 4px solid #8b5cf6; }
+
+  .callout {
+    border-radius: 8px;
+    padding: 8px 11px;
+    margin-top: 8px;
+    border-left: 5px solid #10b981;
+    background: #ecfdf5;
+    font-size: 9.4pt;
+  }
+
+  .callout-blue   { border-left-color: #3b82f6; background: #eff6ff; }
+  .callout-amber  { border-left-color: #f59e0b; background: #fffbeb; }
+  .callout-purple { border-left-color: #8b5cf6; background: #f5f3ff; }
+  .callout-rose   { border-left-color: #f43f5e; background: #fff1f2; }
+
+  .callout-title {
+    font-weight: 800;
+    font-size: 9.6pt;
+    color: #0f172a;
+    margin-bottom: 2px;
+  }
+
+  /* Step Blocks */
+  .step-box {
+    display: flex;
+    gap: 10px;
+    background: #ffffff;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    align-items: flex-start;
+  }
+
+  .step-num {
+    flex: 0 0 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: #0f766e;
+    color: #ffffff;
+    font-weight: 900;
+    font-size: 12pt;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .step-body { flex: 1; }
+
+  .step-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2px;
+  }
+
+  .step-title {
+    font-weight: 800;
+    font-size: 10.2pt;
+    color: #0f172a;
+  }
+
+  .check-box {
+    font-size: 8pt;
+    font-weight: 700;
+    color: #64748b;
+    border: 1.5px solid #94a3b8;
+    border-radius: 4px;
+    padding: 1px 6px;
+  }
+
+  /* Swatches */
+  .swatch-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    overflow: hidden;
+    background: #ffffff;
+    text-align: center;
+  }
+
+  .swatch-color {
+    height: 28px;
+    width: 100%;
+    border-bottom: 1px solid rgba(0,0,0,0.08);
+  }
+
+  .swatch-label {
+    padding: 4px 4px;
+    font-size: 8.8pt;
+    font-weight: 800;
+    color: #0f172a;
+  }
+
+  /* Style Pill */
+  .style-pill {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    font-weight: 700;
+    font-size: 9.2pt;
+    color: #0f172a;
+    margin: 0 5px 6px 0;
+  }
+
+  /* Flow Diagram Box */
+  .flow-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 7px 10px;
+    margin-bottom: 7px;
+    font-size: 9.2pt;
+  }
+
+  .flow-node {
+    background: #ffffff;
+    border: 1.5px solid #94a3b8;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-weight: 700;
+    text-align: center;
+    flex: 1;
+  }
+
+  .flow-arrow {
+    font-weight: 900;
+    color: #0f766e;
+    font-size: 12pt;
+  }
+
+  ul.tight {
+    margin: 3px 0 3px 16px;
+    padding: 0;
+  }
+
+  ul.tight li {
+    margin-bottom: 3px;
+  }
+
+  /* Footer */
+  .page-footer {
+    margin-top: auto;
+    padding-top: 7px;
+    border-top: 1px solid #cbd5e1;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.3pt;
+    color: #64748b;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1: COVER & INDEX ==================== -->
+<div class="page">
+  <div class="cover-banner">
+    <div class="cover-kicker">Relicbound Companion Handbook — Low-Stress &amp; Cozy Play</div>
+    <h1 class="cover-title">THE SANCTUARY GUIDEBOOK</h1>
+    <p class="cover-sub">Build your dream mansion, grow glowing gardens, adopt talking pets, raise Monster Rancher companions, design outfits, and run your own workshop — all in total safety.</p>
+  </div>
+
+  <div class="grid-3" style="margin-bottom: 10px;">
+    <div class="card card-accent-emerald">
+      <h3>100% Safe Zone</h3>
+      <p style="margin:0; font-size:9pt;">No monsters spawn inside the Sanctuary Estate. Play at your own pace with zero combat stress.</p>
+    </div>
+    <div class="card card-accent-purple">
+      <h3>Free Building Option</h3>
+      <p style="margin:0; font-size:9pt;">Turn on <strong>Ghost Mode</strong> to become invulnerable everywhere and snap-build mansion wings for free!</p>
+    </div>
+    <div class="card card-accent-amber">
+      <h3>Every Option Inside</h3>
+      <p style="margin:0; font-size:9pt;">Full lists of every wing, crop, pet, monster species, outfit color, factory tier, and obby block.</p>
+    </div>
+  </div>
+
+  <h2>Quick Index — Jump to Any Activity</h2>
+  <table class="index-table">
+    <tr class="idx-teal">
+      <td>01</td>
+      <td>
+        <span class="idx-title">Peaceful Play Tutorial (First 6 Steps)</span>
+        <span class="idx-desc">A simple checklist to tour the mansion, meet the staff, and try every cozy station.</span>
+      </td>
+      <td>Page 2</td>
+    </tr>
+    <tr class="idx-indigo">
+      <td>02</td>
+      <td>
+        <span class="idx-title">Mansion Wing Builder, Staff &amp; Auto-Stash</span>
+        <span class="idx-desc">All 5 Sims-style mansion wings, talking to AI helpers (text or voice), and neat loot sorting.</span>
+      </td>
+      <td>Page 3</td>
+    </tr>
+    <tr class="idx-emerald">
+      <td>03</td>
+      <td>
+        <span class="idx-title">Gardening, Crops &amp; Raising Livestock</span>
+        <span class="idx-desc">Tilling irrigated soil, growing Aether Herbs, fertilizing, feeding animals, and harvesting milk.</span>
+      </td>
+      <td>Page 4</td>
+    </tr>
+    <tr class="idx-amber">
+      <td>04</td>
+      <td>
+        <span class="idx-title">Talking Pets &amp; Monster Rancher</span>
+        <span class="idx-desc">All 5 animal pets, 4 hatchable Monster Rancher species, training drills, and evolutions.</span>
+      </td>
+      <td>Page 5</td>
+    </tr>
+    <tr class="idx-rose">
+      <td>05</td>
+      <td>
+        <span class="idx-title">Wardrobe Fashion Designer</span>
+        <span class="idx-desc">All 7 base styles and 8 color presets for shirts, pants, and visors — saved automatically.</span>
+      </td>
+      <td>Page 6</td>
+    </tr>
+    <tr class="idx-purple">
+      <td>06</td>
+      <td>
+        <span class="idx-title">Workshop Tycoon &amp; Sky Obby Parkour</span>
+        <span class="idx-desc">Upgrading Tier 1–5 scrap extractors plus jump pads, speed ramps, and timed obby runs.</span>
+      </td>
+      <td>Page 7</td>
+    </tr>
+    <tr class="idx-slate">
+      <td>07</td>
+      <td>
+        <span class="idx-title">Ghost Mode, Co-op &amp; How It All Connects</span>
+        <span class="idx-desc">Playing alongside combat friends without stress, plus a 1-glance Sanctuary Reference Card.</span>
+      </td>
+      <td>Page 8</td>
+    </tr>
+  </table>
+
+  <div class="callout" style="margin-top: 8px;">
+    <div class="callout-title">No Combat Required!</div>
+    You never have to cross the Frontier Gate unless you want to. Everything in this book happens right inside the peaceful <strong>Sanctuary Mansion</strong> — and helps your whole co-op team at the same time!
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound — The Sanctuary Guidebook</span>
+    <span>Page 1 of 8</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 2: PEACEFUL PLAY TUTORIAL ==================== -->
+<div class="page">
+  <div class="page-header theme-teal">
+    <div>
+      <div class="sec-tag">Section 01 — Cozy Walkthrough</div>
+      <h1>Peaceful Play Tutorial (6 Easy Steps)</h1>
+    </div>
+    <div class="pg-badge">Page 2</div>
+  </div>
+
+  <p>Follow these 6 stress-free steps to try out the best mansion activities in order. Check each box as you go!</p>
+
+  <div class="step-box">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Walk Around Your Safe Sanctuary Estate</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Use <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, <kbd>Space</kbd> to jump, and hold <kbd>Left Ctrl</kbd> to sprint. Explore the grand hall, garden courtyard, livestock paddock, and upstairs balcony. Remember: <strong>no enemies can ever spawn here</strong>.</p>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Optional: Turn On Ghost Mode for Free Building</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Want to decorate freely, build mansion wings for <strong>0 scrap</strong>, and stay 100% invulnerable even if you follow friends outside? Turn on <strong>Ghost Mode</strong> (type <code>/ghost</code> or use the Quick-Action Menu). You can toggle it on or off anytime.</p>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Chat With the Mansion Staff</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Find <strong>Alaric the Butler</strong>, <strong>Barnaby</strong>, or <strong>Lyra</strong> and <kbd>Right-Click</kbd> them. Type anything you want to ask — or click the <strong>Mic</strong> button to talk out loud with your voice! They remember your chats and can trade items too.</p>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num">4</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Design Your Own Custom Outfit</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Walk up to the <strong>Wardrobe Design Wall</strong> and <kbd>Right-Click</kbd>. Pick a Base Style, Shirt Color, Pants Color, and Visor Accent, then click <strong>Apply Outfit</strong>. Your custom look saves automatically! (See <strong>Page 6</strong> for all styles &amp; colors.)</p>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num">5</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Plant Herbs &amp; Care for the Animals</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;">Equip your <strong>Gardener's Trowel</strong>, <kbd>Right-Click</kbd> dirt or grass to make Irrigated Garden Soil, and plant <strong>Aether Herb Seeds</strong>. Then visit the paddock to feed livestock for <strong>Fertilizer</strong> and <strong>Milk Bottles</strong>! (See <strong>Page 4</strong>.)</p>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <div class="step-num">6</div>
+    <div class="step-body">
+      <div class="step-head">
+        <span class="step-title">Add a Mansion Wing, Hatch a Monster, or Try the Sky Obby</span>
+        <span class="check-box">&#9744; Done</span>
+      </div>
+      <p style="margin:0;"><kbd>Right-Click</kbd> the <strong>Architect Table</strong> to snap-build a Greenhouse or Trophy Hall, <kbd>Right-Click</kbd> the <strong>Monster Rancher Shrine</strong> to hatch a companion, or check your <strong>Workshop Extractor</strong> for passive scrap!</p>
+    </div>
+  </div>
+
+  <div class="callout callout-blue" style="margin-top: 4px;">
+    <div class="callout-title">Want to Try Everything Right Away?</div>
+    If you don't have a garden kit or ranch kit in your pack yet, check the starter chests or use the helper kits listed on <strong>Page 8</strong>!
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound — The Sanctuary Guidebook</span>
+    <span>Page 2 of 8</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 3: MANSION WINGS, STAFF & STASH ==================== -->
+<div class="page">
+  <div class="page-header theme-indigo">
+    <div>
+      <div class="sec-tag">Section 02 — Expanding &amp; Running Your Home</div>
+      <h1>Mansion Wing Builder, Staff &amp; Auto-Stash</h1>
+    </div>
+    <div class="pg-badge">Page 3</div>
+  </div>
+
+  <h2>Sims-Style Mansion Expansion (Architect Table)</h2>
+  <p>Find the <strong>Architect Table</strong> inside the Sanctuary and <kbd>Right-Click</kbd> it to snap-build full, furnished wings onto your estate! Each wing costs <strong>6 Scrap</strong> — or is <strong>completely FREE in Ghost Mode</strong>.</p>
+
+  <table class="clean">
+    <thead>
+      <tr>
+        <th style="width: 28%;">Mansion Wing</th>
+        <th style="width: 16%;">Cost</th>
+        <th>What Gets Built Automatically</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>1. Trophy &amp; Relic Hall</strong></td>
+        <td>6 Scrap (0 Ghost)</td>
+        <td>8&times;8 stone-brick &amp; carpeted gallery with glowing Rune Pillars, lantern crown, display pedestals, and a trophy loot cache.</td>
+      </tr>
+      <tr>
+        <td><strong>2. Greenhouse Conservatory</strong></td>
+        <td>6 Scrap (0 Ghost)</td>
+        <td>8&times;8 glass-walled &amp; glass-roofed conservatory with Irrigated Garden Soil beds, starter Aether Herbs at every stage, and grow lanterns.</td>
+      </tr>
+      <tr>
+        <td><strong>3. Monster Rancher Barn</strong></td>
+        <td>6 Scrap (0 Ghost)</td>
+        <td>8&times;8 stone-brick barn upgrading the paddock corner into a cozy home for raising livestock and Monster Rancher companions.</td>
+      </tr>
+      <tr>
+        <td><strong>4. Co-op Guest Quarters</strong></td>
+        <td>6 Scrap (0 Ghost)</td>
+        <td>Furnished guest rooms with cozy lighting and space for friends joining your world.</td>
+      </tr>
+      <tr>
+        <td><strong>5. Observatory Spire</strong></td>
+        <td>6 Scrap (0 Ghost)</td>
+        <td>Tall lookout tower overlooking the entire Sanctuary Estate and the surrounding wilderness biomes.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Sanctuary Staff &amp; Organization Stations</h2>
+  <div class="grid-2">
+    <div class="card card-accent-blue">
+      <h3>AI Mansion Staff</h3>
+      <p style="font-size:9.1pt;">The mansion is home to friendly AI-powered residents (like <strong>Alaric the Butler</strong>, <strong>Barnaby</strong>, and <strong>Lyra</strong>):</p>
+      <ul class="tight">
+        <li><strong>Talk by Text or Voice:</strong> <kbd>Right-Click</kbd> any staff member, type a message, or click <strong>Mic</strong> to speak out loud.</li>
+        <li><strong>Trade &amp; Services:</strong> Click <strong>Trade / Services</strong> to swap scrap and supplies.</li>
+        <li><strong>Quick Orders:</strong> Click <strong>Explore</strong>, <strong>Delve</strong>, <strong>Guard</strong>, or <strong>Rest</strong> to assign them a task.</li>
+      </ul>
+    </div>
+    <div class="card card-accent-teal">
+      <h3>Auto-Stash Vault</h3>
+      <p style="font-size:9.1pt;">Never lose track of your items again! The <strong>Auto-Stash Vault</strong> holds <strong>48 neat slots</strong> sorted automatically by category:</p>
+      <ul class="tight">
+        <li><strong>One-Click Deposit:</strong> <kbd>Right-Click</kbd> the Vault (or use <code>/stash</code>) to unload loot neatly in one click.</li>
+        <li><strong>Auto-Sort:</strong> Click <strong>Sort</strong> (or <code>/sort</code>) to group weapons, tools, herbs, scrap, and building blocks together.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout callout-amber" style="margin-top: 10px;">
+    <div class="callout-title">Decorate Freely!</div>
+    Beyond the 5 snap-build wings, you can mine and place any blocks inside the Sanctuary — lanterns, carpet, wood, stone brick, vault glass, flowers, and garden beds — to make the mansion uniquely yours.
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound — The Sanctuary Guidebook</span>
+    <span>Page 3 of 8</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 4: GARDENING & LIVESTOCK ==================== -->
+<div class="page">
+  <div class="page-header theme-emerald">
+    <div>
+      <div class="sec-tag">Section 03 — Homesteading</div>
+      <h1>Gardening, Crops &amp; Raising Livestock</h1>
+    </div>
+    <div class="pg-badge">Page 4</div>
+  </div>
+
+  <h2>How Gardening Works (4 Simple Steps)</h2>
+  <div class="flow-row">
+    <div class="flow-node">1. Till Dirt/Grass<br><span style="font-weight:400; font-size:8.4pt;">Right-Click with Trowel</span></div>
+    <div class="flow-arrow">&rarr;</div>
+    <div class="flow-node">2. Plant Seeds<br><span style="font-weight:400; font-size:8.4pt;">Right-Click Garden Soil</span></div>
+    <div class="flow-arrow">&rarr;</div>
+    <div class="flow-node">3. Grow (3 Stages)<br><span style="font-weight:400; font-size:8.4pt;">~10s each or Fertilizer</span></div>
+    <div class="flow-arrow">&rarr;</div>
+    <div class="flow-node">4. Harvest Stage 3<br><span style="font-weight:400; font-size:8.4pt;">2 Herbs + 2 Seeds!</span></div>
+  </div>
+
+  <p style="font-size:9.4pt;"><strong>Tip:</strong> Every mature Stage 3 Aether Herb drops <strong>2 Healing Herbs + 2 Seed Packets</strong>, so your garden doubles every harvest! Build the <strong>Greenhouse Conservatory</strong> wing (Page 3) to get pre-planted herb beds right away.</p>
+
+  <h2>Complete Homestead Items &amp; Produce Catalog</h2>
+  <table class="clean">
+    <thead>
+      <tr>
+        <th style="width: 26%;">Item / Block</th>
+        <th style="width: 26%;">How to Get It</th>
+        <th>What You Can Do With It</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Gardener's Trowel</strong></td>
+        <td>Craft: 1 Scrap + 1 Wood</td>
+        <td><kbd>Right-Click</kbd> any Dirt or Grass block to turn it into <strong>Irrigated Garden Soil</strong>.</td>
+      </tr>
+      <tr>
+        <td><strong>Irrigated Garden Soil</strong></td>
+        <td>Tilled with Trowel</td>
+        <td>Special moist planter bed required for Aether Herbs to grow through all 3 stages.</td>
+      </tr>
+      <tr>
+        <td><strong>Aether Herb Seeds</strong></td>
+        <td>Starter kit / Herb harvest</td>
+        <td>Plant on Garden Soil to grow glowing Aether Herbs (Stage 1 &rarr; Stage 2 &rarr; Stage 3).</td>
+      </tr>
+      <tr>
+        <td><strong>Healing Herb</strong></td>
+        <td>Harvest Stage 3 Herb</td>
+        <td>Eat to heal, brew into Stimpaks/Elixirs for teammates, or feed to Monster Rancher for <strong>+HP</strong>!</td>
+      </tr>
+      <tr>
+        <td><strong>Aether Berry</strong></td>
+        <td>Garden harvest / foraging</td>
+        <td>Tasty glowing berry snack that restores health while you explore or build.</td>
+      </tr>
+      <tr>
+        <td><strong>Animal Feed</strong></td>
+        <td>Starter kit / Crafting</td>
+        <td><kbd>Right-Click</kbd> livestock while holding Animal Feed to heal them (hearts pop up!), earn <strong>+15 XP</strong>, and receive <strong>Fertilizer</strong>!</td>
+      </tr>
+      <tr>
+        <td><strong>Fertilizer</strong></td>
+        <td>Feeding Livestock</td>
+        <td><kbd>Right-Click</kbd> any Stage 1 or Stage 2 Aether Herb to <strong>instantly grow</strong> it to the next stage!</td>
+      </tr>
+      <tr>
+        <td><strong>Milk Bottle</strong></td>
+        <td><kbd>Right-Click</kbd> Livestock</td>
+        <td>Refreshing drink that restores HP — and can be fed at the Monster Rancher Shrine to train <strong>+HP</strong>!</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="grid-2" style="margin-top: 6px;">
+    <div class="card card-accent-emerald">
+      <h3>Caring for Paddock Animals</h3>
+      <p style="margin:0; font-size:9.1pt;">Visit the friendly livestock in the Sanctuary paddock. Hold <strong>Animal Feed</strong> and <kbd>Right-Click</kbd> to see happy hearts float above them and collect <strong>Fertilizer</strong>. <kbd>Right-Click</kbd> with an empty hand to collect fresh <strong>Milk Bottles</strong>!</p>
+    </div>
+    <div class="card card-accent-amber">
+      <h3>Help Your Co-op Team!</h3>
+      <p style="margin:0; font-size:9.1pt;">Players who love gardening are MVPs in co-op! Your Healing Herbs, Milk Bottles, and Aether Berries keep adventurers healed up when they return from the wilds — drop extras in the Auto-Stash Vault.</p>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound — The Sanctuary Guidebook</span>
+    <span>Page 4 of 8</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 5: TALKING PETS & MONSTER RANCHER ==================== -->
+<div class="page">
+  <div class="page-header theme-amber">
+    <div>
+      <div class="sec-tag">Section 04 — Animal Friends &amp; Companions</div>
+      <h1>Talking Pets &amp; Monster Rancher</h1>
+    </div>
+    <div class="pg-badge">Page 5</div>
+  </div>
+
+  <h2>Part A: Talking Animal Pets (5 Species)</h2>
+  <p>Adopt friendly animal companions that follow you around the mansion and talk to you in simple, playful animal speech! Use your <strong>Pet Whistle</strong> (or <code>/spawn_pet</code>) to call a pet, then <kbd>Right-Click</kbd> them to chat.</p>
+
+  <div class="grid-5" style="margin-bottom: 10px;">
+    <div class="card card-accent-amber" style="text-align:center; padding:7px 5px;">
+      <h3>Dog</h3>
+      <p style="margin:0; font-size:8.4pt;">Loyal, energetic pal that loves walks &amp; treats.</p>
+    </div>
+    <div class="card card-accent-rose" style="text-align:center; padding:7px 5px;">
+      <h3>Cat</h3>
+      <p style="margin:0; font-size:8.4pt;">Curious, cozy, and loves sunny mansion spots.</p>
+    </div>
+    <div class="card card-accent-blue" style="text-align:center; padding:7px 5px;">
+      <h3>Bird</h3>
+      <p style="margin:0; font-size:8.4pt;">Chirpy scout that hops &amp; chatters happily.</p>
+    </div>
+    <div class="card card-accent-emerald" style="text-align:center; padding:7px 5px;">
+      <h3>Frog</h3>
+      <p style="margin:0; font-size:8.4pt;">Bouncy garden friend that loves damp soil.</p>
+    </div>
+    <div class="card card-accent-purple" style="text-align:center; padding:7px 5px;">
+      <h3>Snake</h3>
+      <p style="margin:0; font-size:8.4pt;">Quiet, clever pal with sss-silly jokes.</p>
+    </div>
+  </div>
+
+  <h2>Part B: Monster Rancher Shrine (Hatch, Train &amp; Evolve)</h2>
+  <p><kbd>Right-Click</kbd> the <strong>Monster Rancher Shrine</strong> with a <strong>Monster Core</strong> in your inventory, type a custom name for your creature, and pick which of the <strong>4 Species</strong> to hatch:</p>
+
+  <table class="clean">
+    <thead>
+      <tr>
+        <th style="width: 24%;">Species</th>
+        <th style="width: 14%;">Base HP</th>
+        <th>Style &amp; Personality</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Mini Vault-Bot</strong></td>
+        <td>24 HP</td>
+        <td>Sturdy little clockwork/tech robot companion — balanced and reliable.</td>
+      </tr>
+      <tr>
+        <td><strong>Runed Construct</strong></td>
+        <td>32 HP</td>
+        <td>Highest health! Heavy magic-stone guardian that protects you everywhere.</td>
+      </tr>
+      <tr>
+        <td><strong>Ash Hound</strong></td>
+        <td>26 HP</td>
+        <td>Fast, fierce wilderness hound that loves sprinting alongside you.</td>
+      </tr>
+      <tr>
+        <td><strong>Aether Wisp</strong></td>
+        <td>18 HP</td>
+        <td>Floating glowing magic sprite — nimble, bright, and mystical.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="grid-2" style="margin-top: 6px;">
+    <div class="card card-accent-amber">
+      <h3>3 Training Drills (at the Shrine)</h3>
+      <ul class="tight">
+        <li><strong>Train +Power:</strong> Costs <code>3 Scrap</code> — boosts attack strength + XP.</li>
+        <li><strong>Train +HP:</strong> Costs <code>Milk Bottle</code> or <code>Healing Herb</code> — boosts max health + XP!</li>
+        <li><strong>Train +Speed:</strong> Costs <code>3 Scrap</code> — makes your companion faster + XP.</li>
+      </ul>
+    </div>
+    <div class="card card-accent-purple">
+      <h3>Evolutions, Naming &amp; Summoning</h3>
+      <ul class="tight">
+        <li><strong>Evolutions:</strong> Your monster visibly <strong>grows bigger &amp; stronger</strong> at <strong>Level 3</strong> and <strong>Level 5</strong> (max Level 8)!</li>
+        <li><strong>Summon!:</strong> Click <strong>Summon!</strong> in the Shrine menu to bring your monster out to follow you.</li>
+        <li><strong>Rename Anytime:</strong> Type a new name and click <strong>Rename</strong> whenever you like.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound — The Sanctuary Guidebook</span>
+    <span>Page 5 of 8</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 6: WARDROBE FASHION DESIGNER ==================== -->
+<div class="page">
+  <div class="page-header theme-rose">
+    <div>
+      <div class="sec-tag">Section 05 — Character Style Studio</div>
+      <h1>Wardrobe Fashion Designer</h1>
+    </div>
+    <div class="pg-badge">Page 6</div>
+  </div>
+
+  <p>Change your character's outfit anytime — no crafting materials required! Walk up to the <strong>Wardrobe Design Wall</strong> in the Sanctuary and <kbd>Right-Click</kbd> (or type <code>/wardrobe</code>) to open the designer studio.</p>
+
+  <h2>Step 1: Pick From 7 Base Character Styles</h2>
+  <p style="font-size:9.3pt;">Your Base Style sets the overall look of your character's hair, face, and outfit details before your custom colors are layered on top:</p>
+  <div style="margin: 6px 0 10px 0;">
+    <span class="style-pill">1. Character (Classic)</span>
+    <span class="style-pill">2. Acolyte</span>
+    <span class="style-pill">3. Knight</span>
+    <span class="style-pill">4. Scavenger</span>
+    <span class="style-pill">5. Tinker</span>
+    <span class="style-pill">6. Vault</span>
+    <span class="style-pill">7. Wanderer</span>
+  </div>
+
+  <h2>Step 2: Mix &amp; Match 8 Color Presets</h2>
+  <p style="font-size:9.3pt;">Choose any of these <strong>8 colors</strong> independently for your <strong>Shirt Color</strong>, <strong>Pants Color</strong>, and <strong>Visor Accent</strong> (that's over <strong>3,500</strong> unique outfit combinations!):</p>
+
+  <div class="grid-4" style="margin-bottom: 12px;">
+    <div class="swatch-card">
+      <div class="swatch-color" style="background: #c0392b;"></div>
+      <div class="swatch-label">Crimson</div>
+    </div>
+    <div class="swatch-card">
+      <div class="swatch-color" style="background: #2980b9;"></div>
+      <div class="swatch-label">Cobalt</div>
+    </div>
+    <div class="swatch-card">
+      <div class="swatch-color" style="background: #27ae60;"></div>
+      <div class="swatch-label">Emerald</div>
+    </div>
+    <div class="swatch-card">
+      <div class="swatch-color" style="background: #f1c40f;"></div>
+      <div class="swatch-label">Gold</div>
+    </div>
+    <div class="swatch-card">
+      <div class="swatch-color" style="background: #8e44ad;"></div>
+      <div class="swatch-label">Violet</div>
+    </div>
+    <div class="swatch-card">
+      <div class="swatch-color" style="background: #2c3e50;"></div>
+      <div class="swatch-label">Charcoal</div>
+    </div>
+    <div class="swatch-card">
+      <div class="swatch-color" style="background: #ecf0f1;"></div>
+      <div class="swatch-label">Ivory</div>
+    </div>
+    <div class="swatch-card">
+      <div class="swatch-color" style="background: #e67e22;"></div>
+      <div class="swatch-label">Amber</div>
+    </div>
+  </div>
+
+  <h2>Step 3: Click Apply &amp; Check Out Your Look</h2>
+  <div class="grid-2">
+    <div class="card card-accent-rose">
+      <h3>How to See Your New Outfit</h3>
+      <ul class="tight">
+        <li>Click <strong>Apply Outfit</strong> in the Wardrobe menu.</li>
+        <li>Press <kbd>F7</kbd> to toggle Third-Person Camera so you can spin around and admire your design!</li>
+        <li>Press <kbd>F7</kbd> again to return to normal view.</li>
+      </ul>
+    </div>
+    <div class="card card-accent-purple">
+      <h3>Fun Co-op Style Ideas</h3>
+      <ul class="tight">
+        <li><strong>Matching Team Uniforms:</strong> Pick the same Shirt + Visor color with friends before an adventure!</li>
+        <li><strong>Saved Forever:</strong> Your outfit is saved to your character automatically so it stays on next time you play.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout callout-rose" style="margin-top: 10px;">
+    <div class="callout-title">Change Anytime!</div>
+    There is zero cost to redesigning your outfit — switch between a Gold &amp; Cobalt Knight, an Emerald Tinker, or an Ivory &amp; Violet Acolyte as often as you want!
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound — The Sanctuary Guidebook</span>
+    <span>Page 6 of 8</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 7: WORKSHOP TYCOON & SKY OBBY ==================== -->
+<div class="page">
+  <div class="page-header theme-purple">
+    <div>
+      <div class="sec-tag">Section 06 — Mini-Games &amp; Upgrades</div>
+      <h1>Workshop Tycoon &amp; Sky Obby Parkour</h1>
+    </div>
+    <div class="pg-badge">Page 7</div>
+  </div>
+
+  <h2>Part A: Workshop Tycoon Extractor (Passive Scrap Factory)</h2>
+  <p>Your <strong>Workshop Tycoon Extractor</strong> runs automatically in the Sanctuary, generating free <strong>Scrap</strong> while you garden, build, or hang out! <kbd>Right-Click</kbd> the Extractor to <strong>Collect Output</strong> or <strong>Upgrade Tier</strong>.</p>
+
+  <table class="clean">
+    <thead>
+      <tr>
+        <th style="width: 18%;">Tier</th>
+        <th style="width: 24%;">Upgrade Cost</th>
+        <th style="width: 24%;">Scrap Speed</th>
+        <th>What It Unlocks / Feels Like</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Tier 1</strong></td>
+        <td>Starter (Free)</td>
+        <td>0.02 scrap / sec</td>
+        <td>Steady starter trickle (~1 scrap every 50 seconds).</td>
+      </tr>
+      <tr>
+        <td><strong>Tier 2</strong></td>
+        <td>12 Scrap</td>
+        <td>0.05 scrap / sec</td>
+        <td>2.5&times; faster! Great first upgrade (~3 scrap per minute).</td>
+      </tr>
+      <tr>
+        <td><strong>Tier 3</strong></td>
+        <td>18 Scrap</td>
+        <td>0.10 scrap / sec</td>
+        <td>Doubles speed again (~6 scrap/min — 1 Mansion Wing every minute!).</td>
+      </tr>
+      <tr>
+        <td><strong>Tier 4</strong></td>
+        <td>24 Scrap</td>
+        <td>0.18 scrap / sec</td>
+        <td>High-output factory (~11 scrap/min — easily funds Monster Training!).</td>
+      </tr>
+      <tr>
+        <td><strong>Tier 5 (Max)</strong></td>
+        <td>30 Scrap</td>
+        <td>0.30 scrap / sec</td>
+        <td>Turbo Workshop (~18 scrap/min — nonstop scrap for your whole team!).</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Part B: Sky Obby Parkour &amp; Speed-Run Course</h2>
+  <p>Ready for a fun jumping challenge with zero monsters? Spawn or visit the <strong>Sky Obby</strong> course (<code>/spawn_obby</code>) and race to the finish line for bonus rewards and faster personal best times!</p>
+
+  <div class="grid-2" style="margin-top: 4px;">
+    <div class="card card-accent-purple">
+      <h3>4 Special Obby Course Blocks</h3>
+      <ul class="tight">
+        <li><strong>Checkpoint Pad:</strong> Step on it to save your progress — if you slip, you pop right back here!</li>
+        <li><strong>Jump / Bounce Pad:</strong> Launches you high into the air to clear wide gaps.</li>
+        <li><strong>Speed Ramp:</strong> Gives you a burst of running speed to chain fast jumps together.</li>
+        <li><strong>Timed Finish Pad:</strong> Stops the clock, announces your run time, and grants a reward!</li>
+      </ul>
+    </div>
+    <div class="card card-accent-blue">
+      <h3>Pro Parkour Tips</h3>
+      <ul class="tight">
+        <li>Hold <kbd>Left Ctrl</kbd> to <strong>Sprint</strong> before long jumps for extra distance.</li>
+        <li>Hold <kbd>Left Shift</kbd> to <strong>Sneak</strong> when lining up carefully on narrow ledges — you won't fall off!</li>
+        <li>Challenge friends in co-op to see who can set the fastest finish time!</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout callout-purple" style="margin-top: 8px;">
+    <div class="callout-title">Tycoon Tip: Reinvest Early!</div>
+    Spend your first 12 scrap upgrading your Extractor from Tier 1 to Tier 2 before buying anything else — it pays itself back fast and funds all 5 Mansion Wings!
+  </div>
+
+  <div class="page-footer">
+    <span>Relicbound — The Sanctuary Guidebook</span>
+    <span>Page 7 of 8</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 8: GHOST MODE & SANCTUARY REFERENCE ==================== -->
+<div class="page">
+  <div class="page-header theme-slate">
+    <div>
+      <div class="sec-tag">Section 07 — Co-op Harmony &amp; Quick Reference</div>
+      <h1>Ghost Mode &amp; Sanctuary Reference Card</h1>
+    </div>
+    <div class="pg-badge">Page 8</div>
+  </div>
+
+  <h2>Ghost Mode — Play Side-by-Side Without Combat Stress</h2>
+  <div class="grid-2" style="margin-bottom: 10px;">
+    <div class="card card-accent-purple">
+      <h3>What Ghost Mode Does</h3>
+      <ul class="tight">
+        <li>Turns your character ghostly &amp; <strong>100% invulnerable</strong> — monsters and traps cannot hurt you.</li>
+        <li>Makes all 5 <strong>Mansion Wings FREE (0 Scrap)</strong> at the Architect Table!</li>
+        <li>Lets you tag along with friends in dangerous wilds just to explore, watch, and hang out safely.</li>
+      </ul>
+    </div>
+    <div class="card card-accent-teal">
+      <h3>How to Toggle It</h3>
+      <ul class="tight">
+        <li>Type <code>/ghost</code> in chat (or click <strong>Toggle Ghost Mode</strong> in the Quick-Action Menu).</li>
+        <li>Note: While ghostly, you cannot hurt monsters either — toggle it back off anytime you want to fight!</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>How All the Mansion Activities Connect</h2>
+  <div class="flow-row">
+    <div class="flow-node">Garden &amp; Livestock<br><span style="font-weight:400; font-size:8.2pt;">Herbs, Milk, Fertilizer</span></div>
+    <div class="flow-arrow">&rarr;</div>
+    <div class="flow-node">Monster Rancher<br><span style="font-weight:400; font-size:8.2pt;">Train +HP &amp; Evolve</span></div>
+    <div class="flow-arrow">&rarr;</div>
+    <div class="flow-node">Co-op Team Support<br><span style="font-weight:400; font-size:8.2pt;">Healing &amp; Loyal Buddies</span></div>
+  </div>
+  <div class="flow-row" style="margin-bottom: 10px;">
+    <div class="flow-node">Workshop Extractor<br><span style="font-weight:400; font-size:8.2pt;">Passive Scrap (T1&ndash;T5)</span></div>
+    <div class="flow-arrow">&rarr;</div>
+    <div class="flow-node">Architect Table<br><span style="font-weight:400; font-size:8.2pt;">Build All 5 Wings</span></div>
+    <div class="flow-arrow">&rarr;</div>
+    <div class="flow-node">Dream Sanctuary<br><span style="font-weight:400; font-size:8.2pt;">Custom Home + Wardrobe</span></div>
+  </div>
+
+  <h2>Sanctuary Quick Reference Card</h2>
+  <table class="clean">
+    <thead>
+      <tr>
+        <th style="width: 28%;">Station / Activity</th>
+        <th style="width: 28%;">How to Use It</th>
+        <th>Optional Shortcut</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Architect Table</strong></td>
+        <td><kbd>Right-Click</kbd> table in mansion</td>
+        <td><code>/mansion_build</code></td>
+      </tr>
+      <tr>
+        <td><strong>Wardrobe Design Wall</strong></td>
+        <td><kbd>Right-Click</kbd> wardrobe wall</td>
+        <td><code>/wardrobe</code></td>
+      </tr>
+      <tr>
+        <td><strong>Auto-Stash Vault</strong></td>
+        <td><kbd>Right-Click</kbd> vault chest</td>
+        <td><code>/stash</code> &nbsp;/&nbsp; <code>/sort</code></td>
+      </tr>
+      <tr>
+        <td><strong>Gardening &amp; Livestock</strong></td>
+        <td>Trowel, Seeds, Animal Feed</td>
+        <td><code>/give_homestead</code> (starter kit)</td>
+      </tr>
+      <tr>
+        <td><strong>Monster Rancher Shrine</strong></td>
+        <td><kbd>Right-Click</kbd> shrine with Core</td>
+        <td><code>/give_ranch</code> (shrine + 2 cores)</td>
+      </tr>
+      <tr>
+        <td><strong>Talking Pets</strong></td>
+        <td>Use Pet Whistle / <kbd>Right-Click</kbd> pet</td>
+        <td><code>/spawn_pet</code></td>
+      </tr>
+      <tr>
+        <td><strong>Sky Obby Parkour</strong></td>
+        <td>Jump pads, checkpoints &amp; finish</td>
+        <td><code>/spawn_obby</code></td>
+      </tr>
+      <tr>
+        <td><strong>Ghost Mode / Home Warp</strong></td>
+        <td>Peaceful mode or warp to estate</td>
+        <td><code>/ghost</code> &nbsp;/&nbsp; <code>/sanctuary</code></td>
+      </tr>
+      <tr>
+        <td><strong>Design Scribe (Your Ideas!)</strong></td>
+        <td><kbd>Right-Click</kbd> Design Scribe NPC</td>
+        <td><code>/idea &lt;your idea&gt;</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="page-footer">
+    <span>Relicbound — The Sanctuary Guidebook</span>
+    <span>Page 8 of 8</span>
+  </div>
+</div>
+
+</body>
+</html>
