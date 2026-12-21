@@ -1128,3 +1128,6 @@ dofile(modpath .. "/campfire.lua")
 
 -- M44: Field Radio (Fallout) — craftable broadcast item + /radio shortcut ---
 dofile(modpath .. "/radio.lua")
+
+-- M45: Radiation & Chems (Fallout) — rad meter, Rad-Away & Rad-X chems -----
+dofile(modpath .. "/radiation.lua")

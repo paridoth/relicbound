@@ -2192,6 +2192,110 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST M45: Radiation & Chems (Fallout)
+-- ---------------------------------------------------------------------------
+do
+	-- Chem craftitems are registered with textures + zero-typing use hooks.
+	local away_def = core.registered_items["craftler_core:rad_away"]
+	assert(away_def and away_def.inventory_image == "craftler_rad_away.png"
+		and type(away_def.on_use) == "function"
+		and type(away_def.on_secondary_use) == "function",
+		"M45: craftler_core:rad_away registered with on_use/on_secondary_use")
+	local radx_def = core.registered_items["craftler_core:rad_x"]
+	assert(radx_def and radx_def.inventory_image == "craftler_rad_x.png"
+		and type(radx_def.on_use) == "function"
+		and type(radx_def.on_secondary_use) == "function",
+		"M45: craftler_core:rad_x registered with on_use/on_secondary_use")
+
+	-- Recipes resolve from core items only.
+	local away_recipe, radx_recipe = false, false
+	for _, rec in ipairs(craft_recipes) do
+		if rec.output == "craftler_core:rad_away" then
+			local scrap, glow = 0, 0
+			for _, item in ipairs(rec.recipe or {}) do
+				if item == "craftler_core:scrap" then scrap = scrap + 1
+				elseif item == "craftler_structures:glow_core" then glow = 1 end
+			end
+			if scrap == 2 and glow == 1 then away_recipe = true end
+		elseif rec.output == "craftler_core:rad_x" then
+			local scrap, crystal = 0, 0
+			for _, item in ipairs(rec.recipe or {}) do
+				if item == "craftler_core:scrap" then scrap = scrap + 1
+				elseif item == "craftler_core:rad_crystal" then crystal = 1 end
+			end
+			if scrap == 2 and crystal == 1 then radx_recipe = true end
+		end
+	end
+	assert(away_recipe, "M45: rad_away crafted from 2 scrap + 1 glow_core")
+	assert(radx_recipe, "M45: rad_x crafted from 2 scrap + 1 rad_crystal")
+
+	-- add_rad increments, clamps at 0..100, and caps effective HP.
+	players["radman"] = make_player("radman")
+	local radman = players["radman"]
+	assert(craftler_core.get_rad(radman) == 0, "M45: fresh player starts at 0 rads")
+	assert(craftler_core.add_rad(radman, 30) == 30,
+		"M45: add_rad increments the rad meter")
+	assert(craftler_core.add_rad(radman, 90) == 100,
+		"M45: add_rad clamps at 100 rads")
+	-- 100 rads caps effective HP at max(6, 20 - 10) = 10.
+	assert(radman:get_hp() <= 10 and radman:get_hp() >= 6,
+		"M45: 100 rads caps effective HP down to the floor(10) band")
+
+	-- use_rad_away clears 50 rads.
+	assert(craftler_core.use_rad_away(radman) == 50,
+		"M45: use_rad_away clears 50 rads")
+	assert(craftler_core.add_rad(radman, -90) == 0,
+		"M45: rad meter clamps at 0 (no negative rads)")
+
+	-- Ghost Mode immunity to positive rad gain.
+	players["ghosty"] = make_player("ghosty")
+	local ghosty = players["ghosty"]
+	ghosty:get_meta():set_int("craftler_ghost", 1)
+	assert(craftler_core.is_ghost("ghosty") == true,
+		"M45: test player has ghost mode on")
+	assert(craftler_core.add_rad(ghosty, 40) == 0,
+		"M45: ghost mode skips positive rad gain")
+
+	-- Rad-X blocks radiation while its expiry timestamp holds.
+	players["shielded"] = make_player("shielded")
+	local shielded = players["shielded"]
+	local expiry = craftler_core.use_rad_x(shielded)
+	assert(type(expiry) == "number" and expiry >= os.time()
+		and expiry <= os.time() + 120,
+		"M45: use_rad_x grants a ~120s Rad-X shield expiry")
+	assert(craftler_core.has_rad_x(shielded) == true,
+		"M45: has_rad_x true while the shield holds")
+	assert(craftler_core.add_rad(shielded, 60) == 0,
+		"M45: Rad-X blocks positive rad gain from the wasteland")
+	-- Negative rads still clear even under the shield.
+	craftler_core.add_rad(shielded, 30)
+	assert(craftler_core.use_rad_away(shielded) == 0,
+		"M45: use_rad_away works under Rad-X too")
+
+	-- Zero-typing chem consumption via on_use / on_secondary_use.
+	players["chemster"] = make_player("chemster")
+	local chemster = players["chemster"]
+	assert(craftler_core.add_rad(chemster, 70) == 70,
+		"M45: chemster irradiated to 70 rads")
+	local away_stack = ItemStack("craftler_core:rad_away 2")
+	away_def.on_use(away_stack, chemster)
+	assert(away_stack:get_count() == 1,
+		"M45: rad_away on_use consumes exactly 1")
+	assert(craftler_core.get_rad(chemster) == 20,
+		"M45: rad_away use clears 50 of the chemster's 70 rads")
+	away_def.on_secondary_use(away_stack, chemster)
+	assert(away_stack:get_count() == 0 and craftler_core.get_rad(chemster) == 0,
+		"M45: rad_away on_secondary_use consumes the last dose, rads at 0")
+
+	local radx_stack = ItemStack("craftler_core:rad_x")
+	radx_def.on_secondary_use(radx_stack, chemster)
+	assert(radx_stack:is_empty() and craftler_core.has_rad_x(chemster),
+		"M45: rad_x on_secondary_use consumes 1 and shields the player")
+	assert(craftler_core.add_rad(chemster, 40) == 0,
+		"M45: injected Rad-X blocks further rad gain")
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))
