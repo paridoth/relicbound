@@ -45,6 +45,18 @@ local function cube_tex(tex)
 	return {tex, tex, tex, tex, tex, tex}
 end
 
+---Mirror the shrine-raised companion into player meta (key "ranch_companion")
+---so arena bells / tournaments can find it without knowing the shrine pos.
+local function mirror_to_player_meta(clicker, c)
+	if not clicker or not clicker.get_player_name then return end
+	local p = core.get_player_by_name(clicker:get_player_name())
+	if not p or not p.get_meta then return end
+	p:get_meta():set_string("ranch_companion", core.serialize({
+		species = c.species, name = c.name, level = c.level, xp = c.xp,
+		power = c.power, hp_bonus = c.hp_bonus, speed_bonus = c.speed_bonus,
+	}))
+end
+
 local function shrine_meta(pos, node)
 	if core.get_meta then
 		local m = core.get_meta(pos)
@@ -127,7 +139,7 @@ local function formspec_for(c)
 		return fs
 	end
 	local sp = SPECIES[c.species]
-	local fs = "size[8,6.6]"
+	local fs = "size[8,7.4]"
 		.. ("label[0.4,0.3;%s]\n"):format(core.formspec_escape(sp.label))
 		.. ("label[0.4,1.1;%s — Lv %d (%s)]\n")
 			:format(core.formspec_escape(c.name), c.level, core.formspec_escape(sp.label))
@@ -138,6 +150,7 @@ local function formspec_for(c)
 		.. "button[0.4,3.6;3.4,0.9;train_speed;Train +Speed (3 scrap)]\n"
 		.. "button[4.1,3.6;3.4,0.9;summon;Summon!]\n"
 		.. "button[0.4,4.7;3.4,0.9;rename;Rename]\n"
+		.. "button[4.1,4.7;3.4,0.9;arena;Sparring Arena]\n"
 		.. ("field[4.1,5.6;3.6,0.8;mon_name;New name;%s]")
 			:format(core.formspec_escape(c.name))
 	return fs
@@ -228,6 +241,7 @@ function ranch.handle_shrine_fields(meta, pos, fields, clicker)
 				level = 1, xp = 0, power = 1, hp_bonus = 0, speed_bonus = 0,
 			}
 			write_companion(meta, c)
+			mirror_to_player_meta(clicker, c)
 			core.chat_send_player(clicker:get_player_name(),
 				("%s hatched a %s named %s!"):format("The shrine glows",
 					SPECIES[key].label, c.name))
@@ -242,6 +256,14 @@ function ranch.handle_shrine_fields(meta, pos, fields, clicker)
 	if fields.mon_name ~= nil and fields.mon_name ~= "" then
 		c.name = fields.mon_name
 		write_companion(meta, c)
+		mirror_to_player_meta(clicker, c)
+	end
+
+	if fields.arena then
+		if ranch.open_arena_ui and clicker and clicker.get_player_name then
+			ranch.open_arena_ui(clicker:get_player_name())
+		end
+		return
 	end
 
 	if fields.rename then
@@ -261,6 +283,7 @@ function ranch.handle_shrine_fields(meta, pos, fields, clicker)
 				return
 			end
 			write_companion(meta, c)
+			mirror_to_player_meta(clicker, c)
 			core.show_formspec(clicker:get_player_name(), FORMSPEC_NAME,
 				formspec_for(c))
 			return
@@ -484,3 +507,7 @@ core.register_entity("craftler_ranch:companion", {
 })
 
 ranch.SPECIES = SPECIES
+
+-- M54: Monster Rancher Arena & Tournaments (defines ARENA_TIERS, the sparring
+-- bell node, and ranch.run_arena_match / companion_rating / get_badges).
+dofile(core.get_modpath(core.get_current_modname()) .. "/arena.lua")

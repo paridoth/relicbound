@@ -2999,6 +2999,124 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST 16: M54 — Monster Rancher Arena & Tournaments (arena.lua)
+-- ---------------------------------------------------------------------------
+do
+	-- The placeable Sparring Ring Bell is registered with an on_rightclick.
+	local bell = core.registered_nodes["craftler_ranch:arena_bell"]
+	assert(bell ~= nil, "M54: craftler_ranch:arena_bell node registered")
+	assert(type(bell.on_rightclick) == "function",
+		"M54: arena bell opens the tournament UI on right-click")
+	assert(bell.description:find("Sparring", 1, true),
+		"M54: arena bell description mentions sparring")
+
+	-- ARENA_TIERS defines exactly three scaled waves.
+	assert(type(craftler_ranch.ARENA_TIERS) == "table",
+		"M54: ranch.ARENA_TIERS table exposed")
+	local tier_count = 0
+	for _ in pairs(craftler_ranch.ARENA_TIERS) do tier_count = tier_count + 1 end
+	assert(tier_count == 3, "M54: exactly 3 arena tiers defined")
+	local bronze = craftler_ranch.ARENA_TIERS.bronze
+	local silver = craftler_ranch.ARENA_TIERS.silver
+	local gold = craftler_ranch.ARENA_TIERS.gold
+	assert(bronze.label == "Bronze Sparring Cup" and bronze.rating == 12,
+		"M54: bronze tier named with rating 12")
+	assert(silver.label == "Silver Gauntlet" and silver.rating == 24,
+		"M54: silver tier named with rating 24")
+	assert(gold.label == "Grand Rancher Championship" and gold.rating == 38,
+		"M54: gold tier named with rating 38")
+	assert(bronze.rewards.companion_xp == 40 and bronze.rewards.player_xp == 35
+		and bronze.rewards.badge == "Bronze Cup"
+		and bronze.rewards.items[1] == "craftler_core:scrap 3",
+		"M54: bronze rewards (+40/+35 XP, 3 scrap, Bronze Cup badge)")
+	assert(silver.rewards.companion_xp == 70 and silver.rewards.player_xp == 60
+		and silver.rewards.badge == "Silver Cup"
+		and silver.rewards.items[1] == "craftler_ranch:monster_core 1",
+		"M54: silver rewards (+70/+60 XP, monster core, Silver Cup badge)")
+	assert(gold.rewards.companion_xp == 120 and gold.rewards.player_xp == 100
+		and gold.rewards.badge == "Gold Champion"
+		and gold.rewards.items[1] == "craftler_ranch:monster_core 1"
+		and gold.rewards.items[2] == "craftler_structures:relic_token 1",
+		"M54: gold rewards (+120/+100 XP, core + relic token, Gold Champion)")
+
+	-- companion_rating formula: level*5 + power*3 + hp_bonus*2 + speed_bonus*2.
+	assert(craftler_ranch.companion_rating({
+		level = 2, power = 3, hp_bonus = 1, speed_bonus = 1,
+	}) == 2 * 5 + 3 * 3 + 1 * 2 + 1 * 2,
+		"M54: companion_rating matches the documented formula")
+
+	-- Weak companion loses Bronze and still earns +15 sparring XP.
+	players["rancher"] = make_player("rancher")
+	local rancher = players["rancher"]
+	local weak = {species = "bot", name = "Scrappy", level = 1, xp = 0,
+		power = 1, hp_bonus = 0, speed_bonus = 0}
+	assert(craftler_ranch.companion_rating(weak) == 8,
+		"M54: fresh Lv1 companion rating is 8 (below bronze 12)")
+	local won, msg = craftler_ranch.run_arena_match(rancher, weak, "bronze")
+	assert(won == false and type(msg) == "string"
+		and msg:find("Good practice", 1, true),
+		"M54: weak companion loses with a 'Good practice' message")
+	assert(weak.xp == 15, "M54: losing still grants +15 companion sparring XP")
+
+	-- Trained companion wins all three waves, badges and rewards accumulate.
+	local trained = {species = "hound", name = "Titan", level = 1, xp = 0,
+		power = 14, hp_bonus = 5, speed_bonus = 4}
+	assert(craftler_ranch.companion_rating(trained) == 65,
+		"M54: trained companion rating beats gold (38)")
+
+	local win, win_msg, rewards = craftler_ranch.run_arena_match(
+		rancher, trained, "bronze")
+	assert(win == true and win_msg:find("Bronze Sparring Cup", 1, true),
+		"M54: trained companion wins the Bronze Sparring Cup")
+	assert(rewards and rewards.badge == "Bronze Cup"
+		and rewards.companion_xp == 40, "M54: win returns reward summary")
+	assert(rancher:get_inventory():contains_item("main", "craftler_core:scrap 3"),
+		"M54: bronze victory pays out 3 scrap")
+
+	win = craftler_ranch.run_arena_match(rancher, trained, "silver")
+	assert(win == true, "M54: trained companion wins the Silver Gauntlet")
+	assert(trained.xp >= 110 and trained.level >= 2,
+		"M54: companion XP accumulates and levels up across wins")
+
+	win = craftler_ranch.run_arena_match(rancher, trained, "gold")
+	assert(win == true, "M54: trained companion wins the Grand Championship")
+	assert(rancher:get_inventory():contains_item("main",
+		"craftler_structures:relic_token 1"),
+		"M54: gold victory pays a relic token")
+	assert(rancher:get_inventory()
+		:contains_item("main", "craftler_ranch:monster_core 2"),
+		"M54: silver+gold victories pay two monster cores total")
+
+	-- Player XP flowed through craftler_rpg.add_xp (35 + 60 + 100 = 195 base,
+	-- possibly buffed by world wonders/buffs — so assert the level-up).
+	local st = craftler_rpg.get_stats(rancher)
+	assert(st.level >= 2 and st.xp >= 0,
+		"M54: arena wins paid player XP through craftler_rpg.add_xp (leveled up)")
+
+	-- Badges: all three tournament cups are recorded, no duplicates.
+	local badges = craftler_ranch.get_badges(rancher)
+	assert(type(badges) == "table", "M54: get_badges returns a table")
+	local seen = {}
+	for _, b in ipairs(badges) do seen[b] = (seen[b] or 0) + 1 end
+	assert(seen["Bronze Cup"] == 1 and seen["Silver Cup"] == 1
+		and seen["Gold Champion"] == 1,
+		"M54: all three arena badges earned exactly once")
+	craftler_ranch.run_arena_match(rancher, trained, "bronze")
+	assert(#craftler_ranch.get_badges(rancher) == 3,
+		"M54: replaying a won tier does not duplicate badges")
+
+	-- The bell's right-click opens the arena UI without errors.
+	bell.on_rightclick({x = 0, y = 1, z = 0},
+		{name = "craftler_ranch:arena_bell"}, rancher)
+
+	-- Unknown tiers fail cleanly.
+	local bad_ok, bad_msg = craftler_ranch.run_arena_match(rancher, trained,
+		"platinum")
+	assert(bad_ok == false and type(bad_msg) == "string",
+		"M54: unknown tier id rejected cleanly")
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))
