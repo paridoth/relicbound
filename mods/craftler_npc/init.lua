@@ -112,6 +112,12 @@ local voice_enabled = core.settings:get_bool("craftler_npc.voice_enabled", false
 local voice_url = core.settings:get("craftler_npc.voice_url")
 	or "http://127.0.0.1:8765"
 
+-- Central GPU Voice Hub (tools/voice_hub.py): browser Push-to-Talk UI + game API.
+craftler_npc.voice_hub_url = core.settings:get("craftler_npc.voice_hub_url")
+	or "http://192.168.86.52:8766"
+craftler_npc.voice_hub_ui_url = core.settings:get("craftler_npc.voice_hub_ui_url")
+	or "https://192.168.86.52:8765"
+
 -- Per-player LAN routing: each player runs their own Voice Bridge on their
 -- machine, so route /speak & /listen to the IP of the player who triggered it.
 function craftler_npc.voice_url_for(player_name)
@@ -873,7 +879,51 @@ local function build_extra_ctx(player_name, self)
 	return ctx
 end
 
-local function send_to_llm(player_name, self, user_text)
+-- Central Voice Hub integration ---------------------------------------------
+
+local send_to_llm -- forward-declared; voice-hub polls feed open dialogues.
+local voice_hub_inflight = {} -- guard against overlapping async /poll fetches
+
+---Speak an NPC reply aloud in the player's browser tab (Voice Hub /speak).
+function craftler_npc.voice_hub_speak(player_name, npc_name, text)
+	if not http_api or not craftler_npc.voice_hub_url
+			or craftler_npc.voice_hub_url == "" or not text then return end
+	http_api.fetch({
+		url = craftler_npc.voice_hub_url .. "/speak",
+		method = "POST",
+		extra_headers = {"Content-Type: application/json"},
+		data = core.write_json({player = player_name,
+			name = npc_name or "", text = text}),
+	}, function(_) end) -- ignore connection errors silently
+end
+
+---Poll the Voice Hub for a browser PTT transcript; on hit, auto-submit it to
+-- the player's currently open NPC dialogue. Safe with nil/offline http_api.
+function craftler_npc.poll_voice_hub(player_name)
+	if not http_api or not craftler_npc.voice_hub_url
+			or craftler_npc.voice_hub_url == "" then
+		return false
+	end
+	if voice_hub_inflight[player_name] then return true end
+	voice_hub_inflight[player_name] = true
+	local url = craftler_npc.voice_hub_url .. "/poll?player="
+		.. core.urlencode(player_name or "")
+	local ok = pcall(function()
+		http_api.fetch({url = url, timeout = 5}, function(res)
+			voice_hub_inflight[player_name] = nil
+			local pending_now = pending_dialogs[player_name]
+			if not (res and res.succeeded) or not pending_now then return end
+			local parsed_ok, data = pcall(core.parse_json, res.data)
+			if parsed_ok and type(data) == "table" and data.ok
+					and type(data.text) == "string" and data.text ~= "" then
+				send_to_llm(player_name, pending_now.entity, data.text)
+			end
+		end)
+	end)
+	return ok
+end
+
+send_to_llm = function(player_name, self, user_text)
 	local p = self.persona
 	craftler_npc_append_history(self, "user", user_text)
 	craftler_npc_show_dialog(player_name, self, p.name .. " is thinking...")
@@ -894,6 +944,7 @@ local function send_to_llm(player_name, self, user_text)
 			reply = apply_action_tags(reply, player_name, self)
 			craftler_npc_append_history(self, "assistant", reply)
 			voice_speak(player_name, p, reply)
+			craftler_npc.voice_hub_speak(player_name, p.name, reply)
 			core.show_formspec(player_name, "craftler_npc:chat",
 				dialog_formspec(self, ""))
 		else
@@ -930,38 +981,12 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 		end
 	end
 	if fields.mic then
-		if not voice_enabled or not http_api then
-			core.chat_send_player(name,
-				"Voice is disabled. Enable craftler_npc.voice_enabled "
-				.. "in minetest.conf (or use /npc_voice) and run "
-				.. "tools/voice_bridge.py.")
-		else
-			craftler_npc_show_dialog(name, pending.entity, "Listening...")
-			http_api.fetch({
-				url = craftler_npc.voice_url_for(name) .. "/listen",
-				method = "POST",
-				extra_headers = {"Content-Type: application/json"},
-				data = core.write_json({seconds = 4}),
-			}, function(res)
-				local pending_now = pending_dialogs[name]
-				if not pending_now then return end
-				local text = nil
-				if res and res.succeeded then
-					local ok, data = pcall(core.parse_json, res.data)
-					if ok and type(data) == "table" and data.ok
-						and type(data.text) == "string"
-						and data.text ~= "" then
-						text = data.text
-					end
-				end
-				if text then
-					send_to_llm(name, pending_now.entity, text)
-				else
-					craftler_npc_show_dialog(name, pending_now.entity,
-						"Voice: no speech detected.")
-				end
-			end)
-		end
+		-- Browser Push-to-Talk via the Central Voice Hub: point the player at
+		-- the HTTPS PTT page and immediately poll for their first transcript.
+		craftler_npc_show_dialog(name, pending.entity,
+			("Open %s/?player=%s in your browser for Push-to-Talk!")
+				:format(craftler_npc.voice_hub_ui_url, name))
+		craftler_npc.poll_voice_hub(name)
 		return
 	end
 	if fields.quit then
@@ -1155,5 +1180,17 @@ core.register_chatcommand("npc_voice", {
 		return true, "Voice disabled."
 	end,
 })
+
+-- Central Voice Hub PTT polling: only while at least one NPC dialogue is open.
+local voice_hub_poll_timer = 0
+core.register_globalstep(function(dtime)
+	if not http_api or next(pending_dialogs) == nil then return end
+	voice_hub_poll_timer = (voice_hub_poll_timer or 0) + dtime
+	if voice_hub_poll_timer < 1.5 then return end
+	voice_hub_poll_timer = 0
+	for pname in pairs(pending_dialogs) do
+		craftler_npc.poll_voice_hub(pname)
+	end
+end)
 
 core.log("action", "craftler_npc loaded")

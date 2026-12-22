@@ -7,3 +7,5 @@ craftler_npc.llm_timeout (HTTP timeout in seconds) int 30 5 120
 craftler_npc.llm_max_tokens (Max response tokens) int 180 32 1024
 craftler_npc.voice_enabled (Enable local TTS/STT Voice Bridge) bool false
 craftler_npc.voice_url (Local Voice Bridge URL) string http://127.0.0.1:8765
+craftler_npc.voice_hub_url (Central Voice Hub Game API URL) string http://192.168.86.52:8766
+craftler_npc.voice_hub_ui_url (Voice Hub Browser PTT UI URL) string https://192.168.86.52:8765

@@ -1253,6 +1253,29 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST 15c (M52): Central GPU Voice Hub wiring (browser Push-to-Talk)
+-- ---------------------------------------------------------------------------
+do
+	-- Default Game API URL for the Luanti http_api client.
+	assert(craftler_npc.voice_hub_url == "http://192.168.86.52:8766",
+		"npc: voice_hub_url defaults to http://192.168.86.52:8766")
+	assert(type(craftler_npc.poll_voice_hub) == "function",
+		"npc: craftler_npc.poll_voice_hub must exist")
+	assert(type(craftler_npc.voice_hub_speak) == "function",
+		"npc: craftler_npc.voice_hub_speak must exist")
+	-- Offline/nil safety: the test mock has no http_api, so polling and
+	-- speaking must degrade silently instead of erroring.
+	local poll_ok = pcall(craftler_npc.poll_voice_hub, "offline_player")
+	assert(poll_ok, "npc: poll_voice_hub must not error when offline")
+	local speak_ok = pcall(craftler_npc.voice_hub_speak,
+		"offline_player", "Bram", "Well met!")
+	assert(speak_ok, "npc: voice_hub_speak must not error when offline")
+	-- Empty/nil player names are safe too.
+	assert(pcall(craftler_npc.poll_voice_hub, nil),
+		"npc: poll_voice_hub(nil) must be safe")
+end
+
+-- ---------------------------------------------------------------------------
 -- TEST 15b (M49): Wandering Trade Caravans & Escort Events
 -- ---------------------------------------------------------------------------
 do
