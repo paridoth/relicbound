@@ -35,7 +35,8 @@ def get_whisper():
     with _whisper_lock:
         if _whisper_model is None:
             from faster_whisper import WhisperModel
-            _whisper_model = WhisperModel("tiny", device="cpu", compute_type="int8")
+            model_name = os.environ.get("RELICBOUND_WHISPER_MODEL", "tiny.en")
+            _whisper_model = WhisperModel(model_name, device="cpu", compute_type="int8")
         return _whisper_model
 
 
@@ -109,7 +110,7 @@ class VoiceHandler(http.server.BaseHTTPRequestHandler):
             try:
                 audio = record_audio(seconds)
                 model = get_whisper()
-                segments, _ = model.transcribe(audio, vad_filter=True)
+                segments, _ = model.transcribe(audio, beam_size=1, vad_filter=True)
                 text = " ".join(seg.text.strip() for seg in segments).strip()
                 self._send_json(200, {"ok": bool(text), "text": text})
             except Exception as exc:
