@@ -65,7 +65,7 @@ local function surface_y(ctx, x, z)
 	local c_ign = cid("ignore")
 	for y = ctx.maxp.y, ctx.minp.y, -1 do
 		local here = ctx.data[ctx.area:index(x, y, z)]
-		if here ~= c_air and here ~= c_ign then
+		if here and here ~= c_air and here ~= c_ign then
 			local above = (y + 1 <= ctx.maxp.y)
 				and ctx.data[ctx.area:index(x, y + 1, z)] or c_air
 			if above == c_air then return y end
@@ -81,9 +81,11 @@ local function build_estate()
 	if not ctx then return false end
 
 	-- Find terrain height at the center and flatten a 45x45 plot (43x43
-	-- estate + shoulder).
-	local sy = surface_y(ctx, 0, 0) or 1
-	fill(ctx, -23, sy - 3, -23, 23, sy - 1, 23, "craftler_core:dirt")
+	-- estate + shoulder). The floor never sits below y = 4, and a solid dry
+	-- island foundation fills sy-6..sy-1 underneath, so the Sanctuary Estate
+	-- is NEVER underwater or at sea level — even if (0, 0) is ocean!
+	local sy = math.max(surface_y(ctx, 0, 0) or 4, 4)
+	fill(ctx, -23, sy - 6, -23, 23, sy - 1, 23, "craftler_core:dirt")
 	fill(ctx, -23, sy, -23, 23, sy, 23, "craftler_core:grass")
 	fill(ctx, -22, sy + 1, -22, 22, sy + 30, 22, "air")
 
@@ -629,7 +631,7 @@ end
 
 core.register_on_joinplayer(function(player)
 	if storage:get_string("sanctuary_built") ~= "" then return end
-	core.after(1.5, function()
+	local function welcome_home()
 		local ok = build_and_record()
 		if not ok then return end
 		storage:set_string("sanctuary_built", "1")
@@ -642,7 +644,17 @@ core.register_on_joinplayer(function(player)
 			core.chat_send_player(player:get_player_name(),
 				"Welcome home — the Sanctuary Estate is yours.")
 		end
-	end)
+	end
+	-- Kill the mapgen race that dropped fresh joiners into the ocean: emerge
+	-- the spawn chunk range first, then build and teleport on completion.
+	if core.emerge_area then
+		core.emerge_area({x = -32, y = -32, z = -32}, {x = 32, y = 64, z = 32},
+			function(_blockpos, _action, calls_remaining)
+				if calls_remaining == 0 then welcome_home() end
+			end)
+	else
+		core.after(1.5, welcome_home)
+	end
 end)
 
 core.register_chatcommand("spawn_sanctuary", {
@@ -760,7 +772,7 @@ local function find_frontier_surface(minp, maxp)
 	local cz = math.floor((minp.z + maxp.z) / 2)
 	for y = ctx.maxp.y, ctx.minp.y, -1 do
 		local here = ctx.data[ctx.area:index(cx, y, cz)]
-		if here ~= c_air and here ~= c_ign then
+		if here and here ~= c_air and here ~= c_ign then
 			local above = (y + 1 <= ctx.maxp.y)
 				and ctx.data[ctx.area:index(cx, y + 1, cz)] or c_air
 			local above2 = (y + 2 <= ctx.maxp.y)
@@ -771,6 +783,71 @@ local function find_frontier_surface(minp, maxp)
 	return nil
 end
 
+--- One-click Frontier warp (M55): reused by the frontier_gate right-click
+-- AND the Z Quick-Action Menu. Warps 120 blocks out along the player's
+-- facing into the Wilderness Frontier; if the landing spot is over water
+-- (surface at or below sea level, or unknown), a safe dry 3x3 stone landing
+-- platform is placed at y = 6 and the player lands on top at y = 7 — so a
+-- Frontier warp NEVER drops players into the ocean.
+function craftler_structures.warp_to_frontier(player)
+	if not player or type(player.get_player_name) ~= "function" then return false end
+	local name = player:get_player_name()
+	local ppos = player.get_pos and player:get_pos()
+	if not ppos then return false end
+	ppos = vector.round(ppos)
+	local dir = (player.get_look_horizontal
+		and player:get_look_horizontal()) or 0
+	-- Warp 120 blocks out along the player's facing, into the wild.
+	local target = {
+		x = math.floor(ppos.x - math.sin(dir) * 120 + 0.5),
+		y = ppos.y,
+		z = math.floor(ppos.z + math.cos(dir) * 120 + 0.5),
+	}
+	local minp = {x = target.x - 4, y = -32, z = target.z - 4}
+	local maxp = {x = target.x + 4, y = 96, z = target.z + 4}
+
+	local function finish_warp()
+		local p = core.get_player_by_name(name)
+		if not p then return end
+		local surf = find_frontier_surface(minp, maxp)
+		if surf and surf >= 2 then
+			-- Dry land: step straight onto the surface.
+			p:move_to({x = target.x + 0.5, y = surf + 1, z = target.z + 0.5})
+		else
+			-- Over water (or unloaded): build a dry 3x3 stone platform at
+			-- y = 6 and land the player safely on top at y = 7.
+			local stone = core.registered_nodes["craftler_core:stone"]
+				and "craftler_core:stone" or "default:stone"
+			for dx = -1, 1 do
+				for dz = -1, 1 do
+					core.set_node({x = target.x + dx, y = 6,
+						z = target.z + dz}, {name = stone})
+					-- Clear head room above the platform.
+					core.set_node({x = target.x + dx, y = 7,
+						z = target.z + dz}, {name = "air"})
+					core.set_node({x = target.x + dx, y = 8,
+						z = target.z + dz}, {name = "air"})
+				end
+			end
+			p:move_to({x = target.x + 0.5, y = 7, z = target.z + 0.5})
+		end
+		core.chat_send_player(name,
+			"The barrier hums — you step through to the dangerous "
+			.. "Wilderness Frontier! /sanctuary brings you home.")
+	end
+
+	if core.emerge_area then
+		core.emerge_area(minp, maxp, function(_blockpos, _action, calls_remaining)
+			if calls_remaining == 0 then
+				finish_warp()
+			end
+		end)
+	else
+		finish_warp()
+	end
+	return true
+end
+
 core.register_node("craftler_structures:frontier_gate", {
 	description = "Frontier Barrier Gate",
 	tiles = {"craftler_frontier_gate.png"},
@@ -779,42 +856,7 @@ core.register_node("craftler_structures:frontier_gate", {
 	drop = "craftler_structures:frontier_gate",
 	groups = {cracky = 2, stone = 1},
 	on_rightclick = function(_pos, _node, clicker)
-		if not clicker or not clicker:is_player() then return end
-		local name = clicker:get_player_name()
-		local ppos = vector.round(clicker:get_pos())
-		local dir = clicker:get_look_horizontal() or 0
-		-- Warp 120 blocks out along the player's facing, into the wild.
-		local target = {
-			x = math.floor(ppos.x - math.sin(dir) * 120 + 0.5),
-			y = ppos.y,
-			z = math.floor(ppos.z + math.cos(dir) * 120 + 0.5),
-		}
-		local minp = {x = target.x - 4, y = -32, z = target.z - 4}
-		local maxp = {x = target.x + 4, y = 96, z = target.z + 4}
-
-		local function finish_warp()
-			local p = core.get_player_by_name(name)
-			if not p then return end
-			local surf = find_frontier_surface(minp, maxp)
-			local dest = {
-				x = target.x + 0.5,
-				y = (surf and (surf + 1)) or math.max(ppos.y, 12),
-				z = target.z + 0.5,
-			}
-			p:move_to(dest)
-			core.chat_send_player(name,
-				"The barrier hums — you step through to the dangerous "
-				.. "Wilderness Frontier! /sanctuary brings you home.")
-		end
-
-		if core.emerge_area then
-			core.emerge_area(minp, maxp, function(_blockpos, _action, calls_remaining)
-				if calls_remaining == 0 then
-					finish_warp()
-				end
-			end)
-		else
-			finish_warp()
-		end
+		if not clicker or type(clicker.get_player_name) ~= "function" then return end
+		craftler_structures.warp_to_frontier(clicker)
 	end,
 })

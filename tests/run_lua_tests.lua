@@ -89,7 +89,17 @@ end
 
 -- VoxelManip (mock): just hands out a data table. -----------------------------------
 function VoxelManip()
-	return {_mock = true, get_data = function(self) return {} end}
+	return {
+		_mock = true,
+		-- read_from_map returns the requested bounds (empty data = unloaded),
+		-- mirroring real Luanti's "ignore" semantics closely enough for tests.
+		read_from_map = function(_, p1, p2) return p1, p2 end,
+		get_data = function(self) return {} end,
+		set_data = function() end,
+		calc_lighting = function() end,
+		write_to_map = function() end,
+		update_map = function() end,
+	}
 end
 
 -- Simple serializer for plain data tables (stands in for core.serialize). ------------
@@ -292,8 +302,13 @@ local function make_player(name)
 		self._phys = self._phys or {}
 		for k, v in pairs(o or {}) do self._phys[k] = v end
 	end
-	function p:hud_add() return 1 end
+	local hud_counter = 0
+	function p:hud_add()
+		hud_counter = hud_counter + 1
+		return hud_counter
+	end
 	function p:hud_change() end
+	function p:move_to(pos) self.pos = pos end
 	-- Simple HP model (default full health) so damage/heal paths are testable.
 	function p:get_hp() return self._hp or 20 end
 	function p:set_hp(hp) self._hp = hp end
@@ -3114,6 +3129,94 @@ do
 		"platinum")
 	assert(bad_ok == false and type(bad_msg) == "string",
 		"M54: unknown tier id rejected cleanly")
+end
+
+-- ---------------------------------------------------------------------------
+-- TEST: M55 — Co-op Party HUD, Frontier warp & 1-click "Warp to Wilds"
+-- ---------------------------------------------------------------------------
+do
+	-- Isolate the players table so "solo" really means solo.
+	local saved_players = {}
+	for k, v in pairs(players) do saved_players[k] = v end
+	for k in pairs(players) do players[k] = nil end
+
+	-- format_party_hud: empty string when playing solo ----------------------
+	players["party_host"] = make_player("party_host")
+	players["party_host"]:set_pos({x = 0, y = 1, z = 0})
+	assert(craftler_core.format_party_hud(players["party_host"]) == "",
+		"M55: party HUD is empty when solo")
+
+	-- Two players connected: teammate line shows name/HP/distance/ghost -----
+	local mate = make_player("party_mate")
+	players["party_mate"] = mate
+	mate:set_pos({x = 30, y = 1, z = 40}) -- exactly 50m from the host
+	local hud = craftler_core.format_party_hud(players["party_host"])
+	assert(hud:find("party_mate", 1, true),
+		"M55: party HUD lists the teammate's name")
+	assert(hud:find("HP 20/20", 1, true),
+		"M55: party HUD shows HP as %%d/%%d")
+	assert(hud:find("50m", 1, true), "M55: party HUD shows distance in blocks")
+	assert(not hud:find("[Ghost]", 1, true),
+		"M55: no [Ghost] tag while the teammate is corporeal")
+	mate:set_hp(7)
+	mate:get_meta():set_int("craftler_ghost", 1)
+	hud = craftler_core.format_party_hud(players["party_host"])
+	assert(hud:find("HP 7/20", 1, true),
+		"M55: party HUD tracks teammate HP changes")
+	assert(hud:find("[Ghost]", 1, true),
+		"M55: [Ghost] tag appears for ghost-mode teammates")
+
+	-- warp_to_frontier: over-water fallback builds the dry platform landing --
+	local warper = make_player("warper")
+	players["warper"] = warper
+	warper:set_pos({x = 100, y = 10, z = 100})
+	assert(craftler_structures.warp_to_frontier(warper) == true,
+		"M55: warp_to_frontier succeeds")
+	-- Under strict mocks the frontier chunk is unloaded (all-nil data), so
+	-- the ocean-safe fallback must fire: facing +Z puts us at z = 220.
+	assert(warper.pos and warper.pos.y == 7,
+		"M55: over-water warp lands the player on the y=7 platform")
+	assert(warper.pos and warper.pos.x == 100.5
+		and warper.pos.z == 220.5,
+		"M55: frontier warp jumps exactly 120 blocks along facing")
+
+	-- The Frontier Barrier Gate reuses the same one-click warp --------------
+	local gate = core.registered_nodes["craftler_structures:frontier_gate"]
+	assert(gate and type(gate.on_rightclick) == "function",
+		"M55: frontier_gate right-click handler exists")
+	warper:set_pos({x = 0, y = 12, z = -20})
+	gate.on_rightclick({x = 4, y = 12, z = -20}, nil, warper)
+	assert(warper.pos and warper.pos.y == 7
+		and warper.pos.z == 100.5,
+		"M55: gate right-click warps via warp_to_frontier (dry platform)")
+
+	-- btn_frontier dispatch in handle_quickmenu_fields -----------------------
+	local frontier_player = players["party_host"]
+	local warped_with = nil
+	local orig_warp = craftler_structures.warp_to_frontier
+	craftler_structures.warp_to_frontier = function(p)
+		warped_with = p
+		return true
+	end
+	chat_log = {}
+	assert(pcall(craftler_core.handle_quickmenu_fields, frontier_player,
+		{btn_frontier = "Button"}),
+		"M55: btn_frontier dispatch does not error")
+	assert(warped_with == frontier_player,
+		"M55: btn_frontier calls craftler_structures.warp_to_frontier(player)")
+	craftler_structures.warp_to_frontier = orig_warp
+
+	-- Missing API is handled gracefully --------------------------------------
+	local saved_warp = craftler_structures.warp_to_frontier
+	craftler_structures.warp_to_frontier = nil
+	chat_log = {}
+	assert(pcall(craftler_core.handle_quickmenu_fields, frontier_player,
+		{btn_frontier = "Button"}),
+		"M55: missing warp_to_frontier degrades cleanly")
+	craftler_structures.warp_to_frontier = saved_warp
+
+	-- Restore the shared mock player roster for any later tests.
+	for k, v in pairs(saved_players) do players[k] = v end
 end
 
 -- ---------------------------------------------------------------------------

@@ -9,7 +9,7 @@ end
 
 local QUICKMENU_FORMSPEC = (
 	"formspec_version[3]"
-	.. "size[11.1,7.4]"
+	.. "size[11.1,8.4]"
 	.. "label[0.4,0.3;Combat Skills]"
 	.. button_row(0.4, 0.8, "btn_slam", "Cast Slam")
 	.. button_row(0.4, 1.8, "btn_emp", "Cast EMP")
@@ -17,11 +17,12 @@ local QUICKMENU_FORMSPEC = (
 	.. button_row(0.4, 3.8, "btn_cycle", "Cycle Active Skill")
 	.. "label[4.0,0.3;Explore & Gear]"
 	.. button_row(4.0, 0.8, "btn_recall", "Recall Home")
-	.. button_row(4.0, 1.8, "btn_stash", "Auto-Stash")
-	.. button_row(4.0, 2.8, "btn_nv", "Night Vision")
-	.. button_row(4.0, 3.8, "btn_forge", "Relic Forge")
-	.. button_row(4.0, 4.8, "btn_socket", "Socket Rune")
-	.. button_row(4.0, 5.8, "btn_dim", "Dimensions")
+	.. button_row(4.0, 1.8, "btn_frontier", "Warp to Wilds")
+	.. button_row(4.0, 2.8, "btn_stash", "Auto-Stash")
+	.. button_row(4.0, 3.8, "btn_nv", "Night Vision")
+	.. button_row(4.0, 4.8, "btn_forge", "Relic Forge")
+	.. button_row(4.0, 5.8, "btn_socket", "Socket Rune")
+	.. button_row(4.0, 6.8, "btn_dim", "Dimensions")
 	.. "label[7.6,0.3;Sanctuary & Co-op]"
 	.. button_row(7.6, 0.8, "btn_ghost", "Ghost Mode")
 	.. button_row(7.6, 1.8, "btn_wardrobe", "Wardrobe")
@@ -56,6 +57,8 @@ local BUTTON_COMMANDS = {
 	{btn = "btn_nova",     cmd = "skill",         param = "nova"},
 	{btn = "btn_cycle",    cmd = "__cycle__",     param = ""},
 	{btn = "btn_recall",   cmd = "recall",        param = ""},
+	-- M55: direct API dispatch (no chat command) to warp_to_frontier.
+	{btn = "btn_frontier", cmd = "__frontier__",  param = ""},
 	{btn = "btn_stash",    cmd = "stash",         param = ""},
 	{btn = "btn_nv",       cmd = "nv",            param = ""},
 	{btn = "btn_forge",    cmd = "forge",         param = ""},
@@ -95,10 +98,19 @@ function craftler_core.handle_quickmenu_fields(player, fields)
 				else
 					msg = "Skill cycling is unavailable."
 				end
+			elseif entry.btn == "btn_frontier" then
+				-- M55: one-click Frontier warp straight into the API.
+				if craftler_structures
+					and type(craftler_structures.warp_to_frontier) == "function"
+					and craftler_structures.warp_to_frontier(player) then
+					msg = nil -- warp_to_frontier already messaged the player.
+				else
+					msg = "The Frontier Barrier is silent right now."
+				end
 			else
 				_, msg = run_command(name, entry.cmd, entry.param)
 			end
-			core.chat_send_player(name, msg)
+			if msg then core.chat_send_player(name, msg) end
 		end
 	end
 end

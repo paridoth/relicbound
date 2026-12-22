@@ -117,6 +117,75 @@ function craftler_core.is_in_sanctuary(pos)
 	return vector.distance(pos, spos) <= 28
 end
 
+-- Co-op Party HUD (M55) -------------------------------------------------------------------------
+
+--- Compact multi-line party list for the top-right HUD: one line per other
+-- connected player with their name, HP (%d/%d), distance in blocks (%dm),
+-- and a [Ghost] tag while ghost builder mode is on. Returns "" when solo.
+function craftler_core.format_party_hud(player)
+	if not player or type(player.get_player_name) ~= "function" then return "" end
+	local myname = player:get_player_name()
+	local mypos = player.get_pos and player:get_pos()
+	local lines = {}
+	for _, other in ipairs(core.get_connected_players()) do
+		local oname = other:get_player_name()
+		if oname ~= myname then
+			local maxhp = core.PLAYER_MAX_HP_DEFAULT or 20
+			local hp = (other.get_hp and other:get_hp()) or maxhp
+			local opos = other.get_pos and other:get_pos()
+			local dist = (mypos and opos)
+				and math.floor(vector.distance(mypos, opos) + 0.5) or 0
+			local ghost = craftler_core.is_ghost(oname) and " [Ghost]" or ""
+			lines[#lines + 1] = ("%s  HP %d/%d  %dm%s")
+				:format(tostring(oname), hp, maxhp, dist, ghost)
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+-- Lightweight (~1s) globalstep that keeps a top-right text HUD element in
+-- sync with the party list; the element is dropped when a player leaves.
+local party_hud_ids = {}
+local party_hud_acc = 0.0
+
+local function refresh_party_hud(player)
+	local name = player:get_player_name()
+	local text = craftler_core.format_party_hud(player)
+	local hud_id = party_hud_ids[name]
+	if hud_id then
+		player:hud_change(hud_id, "text", text)
+	else
+		party_hud_ids[name] = player:hud_add({
+			hud_elem_type = "text",
+			position = {x = 0.98, y = 0.08},
+			alignment = {x = -1, y = 1},
+			text = text,
+		})
+	end
+end
+
+core.register_globalstep(function(dtime)
+	party_hud_acc = party_hud_acc + (tonumber(dtime) or 0)
+	if party_hud_acc < 1.0 then return end
+	party_hud_acc = 0.0
+	for _, player in ipairs(core.get_connected_players()) do
+		local ok, err = pcall(refresh_party_hud, player)
+		if not ok then core.log("action", "party HUD: " .. tostring(err)) end
+	end
+end)
+
+core.register_on_joinplayer(function(player)
+	if not player then return end
+	local ok, err = pcall(refresh_party_hud, player)
+	if not ok then core.log("action", "party HUD: " .. tostring(err)) end
+end)
+
+core.register_on_leaveplayer(function(player)
+	if player and player.get_player_name then
+		party_hud_ids[player:get_player_name()] = nil
+	end
+end)
+
 -- Adventurer Gravestones ----------------------------------------------------------------
 
 --Items that always stay in the player's pack even through death.
