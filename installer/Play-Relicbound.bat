@@ -96,9 +96,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  else { $script:lines += ($k + ' = ' + $v) }" ^
   "}" ^
   "Set-Conf 'secure.http_mods' 'craftler_npc';" ^
-  "Set-Conf 'craftler_npc.llm_url' 'http://100.83.48.106:8080/v1/chat/completions';" ^
+  "Set-Conf 'craftler_npc.llm_url' 'http://192.168.86.52:8080/v1/chat/completions';" ^
   "Set-Conf 'craftler_npc.llm_model' 'qwen3-8b';" ^
-  "Set-Conf 'craftler_npc.voice_enabled' 'true';" ^
+  "Set-Conf 'craftler_npc.voice_enabled' 'false';" ^
   "Set-Conf 'craftler_npc.voice_url' 'http://127.0.0.1:8765';" ^
   "Set-Conf 'keymap_inventory' 'KEY_KEY_E';" ^
   "Set-Conf 'keymap_special1' 'KEY_LCONTROL';" ^
@@ -123,6 +123,7 @@ if %errorlevel%==0 (
         if exist "%VOICE_PY%" "%VOICE_PY%" -m pip install -q faster-whisper sounddevice numpy
     )
     if exist "%VOICE_PY%" (
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "$f='%CONF_FILE%'; (Get-Content $f) -replace '^craftler_npc\.voice_enabled\s*=.*','craftler_npc.voice_enabled = true' | Set-Content $f -Encoding ASCII"
         start /b "" "%VOICE_PY%" "%GAME_DIR%\tools\voice_bridge.py"
     )
 )

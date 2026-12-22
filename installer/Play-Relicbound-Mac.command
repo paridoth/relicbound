@@ -104,7 +104,7 @@ set_conf() {
 	fi
 }
 set_conf "secure.http_mods" "craftler_npc"
-set_conf "craftler_npc.llm_url" "http://100.83.48.106:8080/v1/chat/completions"
+set_conf "craftler_npc.llm_url" "http://192.168.86.52:8080/v1/chat/completions"
 set_conf "craftler_npc.llm_model" "qwen3-8b"
 set_conf "craftler_npc.voice_enabled" "true"
 set_conf "craftler_npc.voice_url" "http://127.0.0.1:8765"

@@ -761,18 +761,28 @@ core.register_chatcommand("mansion_build", {
 
 -- Frontier Barrier Gate ---------------------------------------------------------------
 
--- Scan a narrow column window for a clean walkable surface: topmost solid
--- block with two air nodes above it (body + head room).
+-- Scan a narrow column window for a clean walkable DRY surface: topmost solid
+-- non-water block at y >= 2 with two air nodes above it (body + head room).
 local function find_frontier_surface(minp, maxp)
 	local ctx = read_area(minp, maxp)
 	if not ctx then return nil end
 	local c_air = cid("air")
 	local c_ign = cid("ignore")
+	local water_ids = {}
+	for _, wn in ipairs({
+		"craftler_core:water_source", "craftler_core:water_flowing",
+		"default:water_source", "default:water_flowing",
+		"default:river_water_source", "default:river_water_flowing",
+	}) do
+		if core.registered_nodes[wn] then
+			water_ids[cid(wn)] = true
+		end
+	end
 	local cx = math.floor((minp.x + maxp.x) / 2)
 	local cz = math.floor((minp.z + maxp.z) / 2)
-	for y = ctx.maxp.y, ctx.minp.y, -1 do
+	for y = ctx.maxp.y, math.max(ctx.minp.y, 2), -1 do
 		local here = ctx.data[ctx.area:index(cx, y, cz)]
-		if here and here ~= c_air and here ~= c_ign then
+		if here and here ~= c_air and here ~= c_ign and not water_ids[here] then
 			local above = (y + 1 <= ctx.maxp.y)
 				and ctx.data[ctx.area:index(cx, y + 1, cz)] or c_air
 			local above2 = (y + 2 <= ctx.maxp.y)
@@ -784,67 +794,90 @@ local function find_frontier_surface(minp, maxp)
 end
 
 --- One-click Frontier warp (M55): reused by the frontier_gate right-click
--- AND the Z Quick-Action Menu. Warps 120 blocks out along the player's
--- facing into the Wilderness Frontier; if the landing spot is over water
--- (surface at or below sea level, or unknown), a safe dry 3x3 stone landing
--- platform is placed at y = 6 and the player lands on top at y = 7 — so a
--- Frontier warp NEVER drops players into the ocean.
+-- AND the Z Quick-Action Menu. Probes up to 8 compass directions across
+-- 120 / 180 / 240 blocks to find real dry land (non-water, y >= 2) before
+-- teleporting, falling back to a dry 3x3 stone landing pad only if every
+-- probed sector is open ocean.
 function craftler_structures.warp_to_frontier(player)
 	if not player or type(player.get_player_name) ~= "function" then return false end
 	local name = player:get_player_name()
 	local ppos = player.get_pos and player:get_pos()
 	if not ppos then return false end
 	ppos = vector.round(ppos)
-	local dir = (player.get_look_horizontal
+	local base_dir = (player.get_look_horizontal
 		and player:get_look_horizontal()) or 0
-	-- Warp 120 blocks out along the player's facing, into the wild.
-	local target = {
-		x = math.floor(ppos.x - math.sin(dir) * 120 + 0.5),
-		y = ppos.y,
-		z = math.floor(ppos.z + math.cos(dir) * 120 + 0.5),
-	}
-	local minp = {x = target.x - 4, y = -32, z = target.z - 4}
-	local maxp = {x = target.x + 4, y = 96, z = target.z + 4}
 
-	local function finish_warp()
+	-- Build candidate landing spots: player's facing first, then 7 other
+	-- compass bearings at 120, 180, and 240 blocks out.
+	local candidates = {}
+	for _, dist in ipairs({120, 180, 240}) do
+		for step = 0, 7 do
+			local angle = base_dir + step * (math.pi / 4)
+			candidates[#candidates + 1] = {
+				x = math.floor(ppos.x - math.sin(angle) * dist + 0.5),
+				z = math.floor(ppos.z + math.cos(angle) * dist + 0.5),
+			}
+		end
+	end
+
+	local function place_fallback(target)
 		local p = core.get_player_by_name(name)
 		if not p then return end
-		local surf = find_frontier_surface(minp, maxp)
-		if surf and surf >= 2 then
-			-- Dry land: step straight onto the surface.
-			p:move_to({x = target.x + 0.5, y = surf + 1, z = target.z + 0.5})
-		else
-			-- Over water (or unloaded): build a dry 3x3 stone platform at
-			-- y = 6 and land the player safely on top at y = 7.
-			local stone = core.registered_nodes["craftler_core:stone"]
-				and "craftler_core:stone" or "default:stone"
-			for dx = -1, 1 do
-				for dz = -1, 1 do
-					core.set_node({x = target.x + dx, y = 6,
-						z = target.z + dz}, {name = stone})
-					-- Clear head room above the platform.
-					core.set_node({x = target.x + dx, y = 7,
-						z = target.z + dz}, {name = "air"})
-					core.set_node({x = target.x + dx, y = 8,
-						z = target.z + dz}, {name = "air"})
-				end
+		local stone = core.registered_nodes["craftler_core:stone"]
+			and "craftler_core:stone" or "default:stone"
+		for dx = -1, 1 do
+			for dz = -1, 1 do
+				core.set_node({x = target.x + dx, y = 6,
+					z = target.z + dz}, {name = stone})
+				core.set_node({x = target.x + dx, y = 7,
+					z = target.z + dz}, {name = "air"})
+				core.set_node({x = target.x + dx, y = 8,
+					z = target.z + dz}, {name = "air"})
 			end
-			p:move_to({x = target.x + 0.5, y = 7, z = target.z + 0.5})
 		end
+		p:move_to({x = target.x + 0.5, y = 7, z = target.z + 0.5})
 		core.chat_send_player(name,
 			"The barrier hums — you step through to the dangerous "
-			.. "Wilderness Frontier! /sanctuary brings you home.")
+			.. "Wilderness Frontier! Press Z -> Recall Home to return.")
 	end
 
-	if core.emerge_area then
-		core.emerge_area(minp, maxp, function(_blockpos, _action, calls_remaining)
-			if calls_remaining == 0 then
-				finish_warp()
+	local function try_candidate(idx)
+		local p = core.get_player_by_name(name)
+		if not p then return end
+		local target = candidates[idx]
+		if not target then
+			place_fallback(candidates[1])
+			return
+		end
+		local minp = {x = target.x - 4, y = -8, z = target.z - 4}
+		local maxp = {x = target.x + 4, y = 96, z = target.z + 4}
+		local function check_land()
+			local pl = core.get_player_by_name(name)
+			if not pl then return end
+			local surf = find_frontier_surface(minp, maxp)
+			if surf and surf >= 2 then
+				pl:move_to({x = target.x + 0.5, y = surf + 1, z = target.z + 0.5})
+				core.chat_send_player(name,
+					"The barrier hums — you step through to the dangerous "
+					.. "Wilderness Frontier! Press Z -> Recall Home to return.")
+			elseif idx < #candidates and core.emerge_area then
+				try_candidate(idx + 1)
+			else
+				place_fallback(candidates[1])
 			end
-		end)
-	else
-		finish_warp()
+		end
+		if core.emerge_area then
+			core.emerge_area(minp, maxp, function(_blockpos, _action, calls_remaining)
+				if calls_remaining == 0 then
+					check_land()
+				end
+			end)
+		else
+			check_land()
+		end
 	end
+
+	try_candidate(1)
 	return true
 end
 

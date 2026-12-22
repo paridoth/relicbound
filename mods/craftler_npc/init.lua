@@ -15,8 +15,8 @@ if not http_api then
 		.. "secure.http_mods in minetest.conf to enable LLM chat.")
 end
 
-local DEFAULT_URL = "http://100.83.48.106:8080/v1/chat/completions"
-local DEFAULT_MODEL = "llama-3.1-8b-instruct"
+local DEFAULT_URL = "http://192.168.86.52:8080/v1/chat/completions"
+local DEFAULT_MODEL = "qwen3-8b"
 
 local llm_client = LLM.new(http_api, {
 	url = core.settings:get("craftler_npc.llm_url") or DEFAULT_URL,
