@@ -112,11 +112,33 @@ local voice_enabled = core.settings:get_bool("craftler_npc.voice_enabled", false
 local voice_url = core.settings:get("craftler_npc.voice_url")
 	or "http://127.0.0.1:8765"
 
--- Speak text aloud through the local Voice Bridge (async; never breaks gameplay).
-local function voice_speak(persona, text)
+-- Per-player LAN routing: each player runs their own Voice Bridge on their
+-- machine, so route /speak & /listen to the IP of the player who triggered it.
+function craftler_npc.voice_url_for(player_name)
+	local base = voice_url or "http://127.0.0.1:8765"
+	local port = tostring(base:match(":(%d+)/?$") or "8765")
+	if core.get_player_information and player_name then
+		local ok, info = pcall(core.get_player_information, player_name)
+		if ok and type(info) == "table" and type(info.address) == "string"
+				and info.address ~= ""
+				and info.address ~= "127.0.0.1"
+				and info.address ~= "::1"
+				and info.address ~= "localhost" then
+			local host = info.address
+			if host:find(":", 1, true) then
+				host = "[" .. host .. "]" -- wrap IPv6 in brackets
+			end
+			return "http://" .. host .. ":" .. port
+		end
+	end
+	return base
+end
+
+-- Speak text aloud through the player's Voice Bridge (async; never breaks gameplay).
+local function voice_speak(player_name, persona, text)
 	if not voice_enabled or not http_api or not text then return end
 	http_api.fetch({
-		url = voice_url .. "/speak",
+		url = craftler_npc.voice_url_for(player_name) .. "/speak",
 		method = "POST",
 		extra_headers = {"Content-Type: application/json"},
 		data = core.write_json({
@@ -871,7 +893,7 @@ local function send_to_llm(player_name, self, user_text)
 		if reply then
 			reply = apply_action_tags(reply, player_name, self)
 			craftler_npc_append_history(self, "assistant", reply)
-			voice_speak(p, reply)
+			voice_speak(player_name, p, reply)
 			core.show_formspec(player_name, "craftler_npc:chat",
 				dialog_formspec(self, ""))
 		else
@@ -916,7 +938,7 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 		else
 			craftler_npc_show_dialog(name, pending.entity, "Listening...")
 			http_api.fetch({
-				url = voice_url .. "/listen",
+				url = craftler_npc.voice_url_for(name) .. "/listen",
 				method = "POST",
 				extra_headers = {"Content-Type: application/json"},
 				data = core.write_json({seconds = 4}),

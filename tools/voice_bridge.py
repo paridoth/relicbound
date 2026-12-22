@@ -17,7 +17,12 @@ import tempfile
 import threading
 import wave
 
-HOST = os.environ.get("VOICE_BRIDGE_HOST", "127.0.0.1")
+# Bind on all interfaces by default so the host's Luanti server can reach
+# each LAN player's Voice Bridge (each player runs this on their own machine).
+# Override with RELICBOUND_VOICE_HOST (or legacy VOICE_BRIDGE_HOST) as needed.
+HOST = (os.environ.get("RELICBOUND_VOICE_HOST")
+        or os.environ.get("VOICE_BRIDGE_HOST")
+        or "0.0.0.0")
 PORT = int(os.environ.get("VOICE_BRIDGE_PORT", "8765"))
 SYSTEM = platform.system().lower()
 

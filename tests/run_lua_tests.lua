@@ -3220,6 +3220,52 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- TEST: craftler_npc.voice_url_for — per-player LAN Voice Bridge routing -----
+-- ---------------------------------------------------------------------------
+do
+	assert(type(craftler_npc.voice_url_for) == "function",
+		"voice: craftler_npc.voice_url_for is exported")
+
+	local saved_get_player_information = core.get_player_information
+
+	-- Local players (no address / loopback / missing API) fall back to the
+	-- configured voice_url.
+	core.get_player_information = nil
+	assert(craftler_npc.voice_url_for("localguy") == "http://127.0.0.1:8765",
+		"voice: local player (no get_player_information) uses default URL")
+	core.get_player_information = function(n)
+		if n == "localguy" then return {address = "127.0.0.1"} end
+		if n == "v6loop" then return {address = "::1"} end
+		if n == "nobody" then error("no such player") end
+		return nil
+	end
+	assert(craftler_npc.voice_url_for("localguy") == "http://127.0.0.1:8765",
+		"voice: loopback 127.0.0.1 falls back to default URL")
+	assert(craftler_npc.voice_url_for("v6loop") == "http://127.0.0.1:8765",
+		"voice: IPv6 loopback ::1 falls back to default URL")
+	assert(craftler_npc.voice_url_for("unknown") == "http://127.0.0.1:8765",
+		"voice: nil info falls back to default URL")
+	assert(craftler_npc.voice_url_for("nobody") == "http://127.0.0.1:8765",
+		"voice: get_player_information error degrades to default URL")
+
+	-- LAN players get their own Voice Bridge endpoint -----------------------
+	local lan_players = {
+		["lanfriend"] = "192.168.86.104",
+		["v6pal"] = "fe80::1",
+	}
+	core.get_player_information = function(n)
+		if lan_players[n] then return {address = lan_players[n]} end
+		return nil
+	end
+	assert(craftler_npc.voice_url_for("lanfriend") == "http://192.168.86.104:8765",
+		"voice: LAN player routes to their own bridge IP")
+	assert(craftler_npc.voice_url_for("v6pal") == "http://[fe80::1]:8765",
+		"voice: IPv6 addresses are bracket-wrapped in the URL")
+
+	core.get_player_information = saved_get_player_information
+end
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 print(("ALL LUA TESTS PASSED (%d assertions)"):format(assertion_count))
