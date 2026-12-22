@@ -9,7 +9,7 @@ setlocal
 set "RELICBOUND_ROOT=%LOCALAPPDATA%\Relicbound"
 set "LUANTI_DIR=%RELICBOUND_ROOT%\luanti"
 set "LUANTI_EXE=%LUANTI_DIR%\bin\luanti.exe"
-set "GAMES_DIR=%RELICBOUND_ROOT%\games"
+set "GAMES_DIR=%LUANTI_DIR%\games"
 set "GAME_DIR=%GAMES_DIR%\relicbound"
 
 echo.
@@ -18,7 +18,6 @@ echo Install root: %RELICBOUND_ROOT%
 echo.
 
 if not exist "%RELICBOUND_ROOT%" mkdir "%RELICBOUND_ROOT%"
-if not exist "%GAMES_DIR%"       mkdir "%GAMES_DIR%"
 
 rem ---------------------------------------------------------------------------
 rem 1) Luanti engine — install if missing (latest win64 release from GitHub)
@@ -56,6 +55,7 @@ if not exist "%LUANTI_EXE%" (
 )
 
 :install_game
+if not exist "%GAMES_DIR%" mkdir "%GAMES_DIR%"
 rem ---------------------------------------------------------------------------
 rem 2) Relicbound game — fetch main.zip from GitHub, replace games\relicbound
 rem ---------------------------------------------------------------------------
@@ -97,9 +97,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "}" ^
   "Set-Conf 'secure.http_mods' 'craftler_npc';" ^
   "Set-Conf 'craftler_npc.llm_url' 'http://100.83.48.106:8080/v1/chat/completions';" ^
-  "Set-Conf 'craftler_npc.llm_model' 'llama-3.1-8b-instruct';" ^
+  "Set-Conf 'craftler_npc.llm_model' 'qwen3-8b';" ^
   "Set-Conf 'craftler_npc.voice_enabled' 'true';" ^
   "Set-Conf 'craftler_npc.voice_url' 'http://127.0.0.1:8765';" ^
+  "Set-Conf 'keymap_inventory' 'KEY_KEY_E';" ^
+  "Set-Conf 'keymap_special1' 'KEY_LCONTROL';" ^
+  "Set-Conf 'keymap_sneak' 'KEY_LSHIFT';" ^
   "if (-not ($lines -match '^craftler_npc\.llm_api_key\s*=')) {" ^
   "  $k = $env:RELICBOUND_LLM_KEY;" ^
   "  if (-not $k) { $k = Read-Host 'Enter LAN NPC LLM API key (or press Enter to skip for offline mode)' };" ^
@@ -108,16 +111,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "Set-Content -Path $conf -Value $lines -Encoding ASCII;"
 
 rem ---------------------------------------------------------------------------
-rem 4) Voice Bridge venv (TTS + Mic STT, automatic when python is installed)
+rem 4) Voice Bridge venv (TTS + Mic STT, automatic when real python is installed)
 rem ---------------------------------------------------------------------------
 set "VOICE_VENV=%RELICBOUND_ROOT%\voice-venv"
 set "VOICE_PY=%VOICE_VENV%\Scripts\python.exe"
-where python >nul 2>&1
+python -c "import sys; assert sys.version_info >= (3, 9)" >nul 2>&1
 if %errorlevel%==0 (
     if not exist "%VOICE_PY%" (
         echo Setting up Voice Bridge ^(first-time STT/TTS setup^)...
         python -m venv "%VOICE_VENV%"
-        "%VOICE_PY%" -m pip install -q faster-whisper sounddevice numpy
+        if exist "%VOICE_PY%" "%VOICE_PY%" -m pip install -q faster-whisper sounddevice numpy
     )
     if exist "%VOICE_PY%" (
         start /b "" "%VOICE_PY%" "%GAME_DIR%\tools\voice_bridge.py"
@@ -128,5 +131,11 @@ rem ---------------------------------------------------------------------------
 rem 5) Launch Luanti with the Relicbound game selected
 rem ---------------------------------------------------------------------------
 echo Starting Luanti...
-start "" "%LUANTI_EXE%" --gameid relicbound --gamesdir "%GAMES_DIR%" --config "%CONF_FILE%"
+"%LUANTI_EXE%" --gameid relicbound --config "%CONF_FILE%"
+if errorlevel 1 (
+    echo.
+    echo ERROR: Luanti exited with code %errorlevel%.
+    pause
+    exit /b %errorlevel%
+)
 exit /b 0
