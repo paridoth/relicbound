@@ -20,25 +20,29 @@
 No Git, no compiling, and no manual mod setup required. Every launcher automatically installs Luanti (if missing), downloads the latest **Relicbound** build from GitHub, and launches straight into the game:
 
 ### Windows (10 / 11)
-1. Download **[`Play-Relicbound.bat`](https://raw.githubusercontent.com/paridoth/relicbound/main/installer/Play-Relicbound.bat)** (right-click → *Save link as...*).
+1. Click to download **[`Play-Relicbound.bat`](https://github.com/paridoth/relicbound/releases/latest/download/Play-Relicbound.bat)** (downloads directly).
 2. Double-click `Play-Relicbound.bat`.
 3. It installs portable Luanti + Relicbound under `%LOCALAPPDATA%\Relicbound` and launches the game. Re-run `Play-Relicbound.bat` anytime to auto-update to the latest version!
 
-### macOS (M1 / M2 / M3 / M4 Apple Silicon & Intel)
-1. Download **[`Play-Relicbound-Mac.command`](https://raw.githubusercontent.com/paridoth/relicbound/main/installer/Play-Relicbound-Mac.command)**.
+### macOS (Intel & Apple Silicon M1–M4 — No Homebrew Needed)
+1. Click to download **[`Play-Relicbound-Mac.command`](https://github.com/paridoth/relicbound/releases/latest/download/Play-Relicbound-Mac.command)** (downloads directly).
 2. In Terminal, make it executable once and run (or double-click in Finder):
    ```bash
    chmod +x ~/Downloads/Play-Relicbound-Mac.command
    ~/Downloads/Play-Relicbound-Mac.command
    ```
-3. Ensures `/Applications/Luanti.app` is installed (via Homebrew `brew install --cask luanti` if needed), installs Relicbound into `~/Library/Application Support/minetest/games/relicbound`, and launches Luanti.
+3. Automatically detects Intel vs. Apple Silicon, downloads Luanti 5.18.1 into `~/Applications/Luanti.app`, installs Relicbound into `~/Library/Application Support/minetest/games/relicbound`, and launches Luanti.
 
 ### Linux (Ubuntu / Linux Mint / Fedora / SteamOS via Flatpak)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/paridoth/relicbound/main/installer/install-relicbound-linux.sh -o install-relicbound-linux.sh
+curl -fsSL https://github.com/paridoth/relicbound/releases/latest/download/install-relicbound-linux.sh -o install-relicbound-linux.sh
 chmod +x install-relicbound-linux.sh
 ./install-relicbound-linux.sh
 ```
+
+### Printable Color Player Manuals (PDF)
+- **[Relicbound Player Manual (6 Pages)](https://github.com/paridoth/relicbound/releases/latest/download/Relicbound-Player-Manual.pdf)** — Quick Index, Controls, First 10 Minutes Tutorial, Co-op & Ghost Mode.
+- **[The Sanctuary Guidebook (8 Pages)](https://github.com/paridoth/relicbound/releases/latest/download/Relicbound-Sanctuary-Guide.pdf)** — In-depth peaceful play guide (Mansion Wings, Gardening, Pets, Monster Rancher, Wardrobe, Workshop Tycoon & Sky Obby).
 
 ---
 
