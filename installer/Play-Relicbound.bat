@@ -87,13 +87,15 @@ rem ---------------------------------------------------------------------------
 rem 3) Configure LAN NPC LLM endpoint in portable minetest.conf (safe/idempotent)
 rem ---------------------------------------------------------------------------
 set "CONF_FILE=%LUANTI_DIR%\minetest.conf"
+set "KEY_FILE=%RELICBOUND_ROOT%\llm_api_key.txt"
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$conf='%CONF_FILE%';" ^
-  "$lines = if (Test-Path $conf) { Get-Content $conf } else { @() };" ^
+  "$conf='%CONF_FILE%'; $keyFile='%KEY_FILE%';" ^
+  "$script:lines = @(if (Test-Path $conf) { Get-Content $conf });" ^
   "function Set-Conf($k, $v) {" ^
   "  $pat = '^' + [regex]::Escape($k) + '\s*=';" ^
-  "  if ($script:lines -match $pat) { $script:lines = $script:lines -replace ($pat + '.*'), ($k + ' = ' + $v) }" ^
-  "  else { $script:lines += ($k + ' = ' + $v) }" ^
+  "  $found = $false;" ^
+  "  $script:lines = @($script:lines | ForEach-Object { if ($_ -match $pat) { $found = $true; $k + ' = ' + $v } else { $_ } });" ^
+  "  if (-not $found) { $script:lines += ($k + ' = ' + $v) }" ^
   "}" ^
   "Set-Conf 'secure.http_mods' 'craftler_npc';" ^
   "Set-Conf 'craftler_npc.llm_url' 'http://192.168.86.52:8080/v1/chat/completions';" ^
@@ -103,12 +105,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "Set-Conf 'keymap_inventory' 'KEY_KEY_E';" ^
   "Set-Conf 'keymap_special1' 'KEY_LCONTROL';" ^
   "Set-Conf 'keymap_sneak' 'KEY_LSHIFT';" ^
-  "if (-not ($lines -match '^craftler_npc\.llm_api_key\s*=')) {" ^
+  "$existingKey = ($script:lines | Where-Object { $_ -match '^craftler_npc\.llm_api_key\s*=\s*\S+' } | Select-Object -First 1);" ^
+  "if (-not $existingKey) {" ^
   "  $k = $env:RELICBOUND_LLM_KEY;" ^
-  "  if (-not $k) { $k = Read-Host 'Enter LAN NPC LLM API key (or press Enter to skip for offline mode)' };" ^
-  "  if ($k) { Set-Conf 'craftler_npc.llm_api_key' $k }" ^
+  "  if (-not $k -and (Test-Path $keyFile)) { $k = (Get-Content $keyFile -Raw).Trim() };" ^
+  "  if (-not $k) { $k = (Read-Host 'Enter LAN NPC LLM API key (or press Enter to skip for offline mode)').Trim() };" ^
+  "  if ($k) { Set-Conf 'craftler_npc.llm_api_key' $k; Set-Content -Path $keyFile -Value $k -Encoding ASCII }" ^
+  "} else {" ^
+  "  $val = ($existingKey -replace '^craftler_npc\.llm_api_key\s*=\s*', '').Trim();" ^
+  "  if ($val -and -not (Test-Path $keyFile)) { Set-Content -Path $keyFile -Value $val -Encoding ASCII }" ^
   "}" ^
-  "Set-Content -Path $conf -Value $lines -Encoding ASCII;"
+  "Set-Content -Path $conf -Value $script:lines -Encoding ASCII;"
 
 rem ---------------------------------------------------------------------------
 rem 4) Voice Bridge venv (TTS + Mic STT, automatic when real python is installed)
@@ -127,6 +134,21 @@ if %errorlevel%==0 (
         start /b "" "%VOICE_PY%" "%GAME_DIR%\tools\voice_bridge.py"
     )
 )
+
+rem ---------------------------------------------------------------------------
+rem 4b) Install self + Desktop Shortcut (Relicbound.lnk) for 1-click launching
+rem ---------------------------------------------------------------------------
+set "INSTALLED_BAT=%RELICBOUND_ROOT%\Play-Relicbound.bat"
+if /i not "%~f0"=="%INSTALLED_BAT%" copy /y "%~f0" "%INSTALLED_BAT%" >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$ws = New-Object -ComObject WScript.Shell;" ^
+  "$lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Relicbound.lnk';" ^
+  "$sc = $ws.CreateShortcut($lnk);" ^
+  "$sc.TargetPath = '%INSTALLED_BAT%';" ^
+  "$sc.WorkingDirectory = '%RELICBOUND_ROOT%';" ^
+  "$sc.IconLocation = '%LUANTI_EXE%,0';" ^
+  "$sc.Description = 'Update and play Relicbound';" ^
+  "$sc.Save();" >nul 2>&1
 
 rem ---------------------------------------------------------------------------
 rem 5) Launch Luanti with the Relicbound game selected
