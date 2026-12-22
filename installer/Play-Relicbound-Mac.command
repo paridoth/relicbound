@@ -104,22 +104,15 @@ set_conf() {
 	fi
 }
 set_conf "secure.http_mods" "craftler_npc"
+set_conf "serverlist_url" "http://192.168.86.52:8766"
+set_conf "relicbound_voice_url" "http://192.168.86.52:8766"
 set_conf "craftler_npc.llm_url" "http://192.168.86.52:8080/v1/chat/completions"
 set_conf "craftler_npc.llm_model" "qwen3-8b"
-set_conf "craftler_npc.voice_enabled" "true"
-set_conf "craftler_npc.voice_url" "http://127.0.0.1:8765"
+set_conf "craftler_npc.voice_hub_url" "http://192.168.86.52:8766"
+set_conf "craftler_npc.voice_enabled" "false"
 set_conf "keymap_inventory" "KEY_KEY_E"
 set_conf "keymap_special1" "KEY_LCONTROL"
 set_conf "keymap_sneak" "KEY_LSHIFT"
-if ! grep -qE "^craftler_npc\.llm_api_key[[:space:]]*=" "$CONF_FILE"; then
-	LLM_KEY="${RELICBOUND_LLM_KEY:-}"
-	if [ -z "$LLM_KEY" ] && [ -t 0 ]; then
-		read -r -p "Enter LAN NPC LLM API key (or press Enter to skip for offline mode): " LLM_KEY
-	fi
-	if [ -n "$LLM_KEY" ]; then
-		set_conf "craftler_npc.llm_api_key" "$LLM_KEY"
-	fi
-fi
 
 # ---------------------------------------------------------------------------
 # 4) Voice Bridge venv (TTS + Mic STT, automatic when python3 is installed).

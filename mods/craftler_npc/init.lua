@@ -897,6 +897,41 @@ function craftler_npc.voice_hub_speak(player_name, npc_name, text)
 	}, function(_) end) -- ignore connection errors silently
 end
 
+-- Private LAN server auto-broadcast: hosted multiplayer worlds announce
+-- themselves every 15s to the LAN hub (/lan_announce) so family/friends see
+-- them automatically in Join Game without typing IP addresses.
+local lan_announce_accum = 14.0
+function craftler_npc.announce_lan_server()
+	if not http_api or not craftler_npc.voice_hub_url
+			or craftler_npc.voice_hub_url == "" then return end
+	if core.is_singleplayer and core.is_singleplayer() then return end
+	local players = core.get_connected_players and core.get_connected_players() or {}
+	local sname = core.settings:get("server_name")
+	if not sname or sname == "" then
+		local wp = core.get_worldpath and core.get_worldpath() or "Relicbound LAN"
+		sname = "Relicbound: " .. (wp:match("([^/\\]+)$") or "LAN World")
+	end
+	http_api.fetch({
+		url = craftler_npc.voice_hub_url .. "/lan_announce",
+		method = "POST",
+		extra_headers = {"Content-Type: application/json"},
+		data = core.write_json({
+			name = sname,
+			description = "Relicbound LAN Co-op (click to join!)",
+			port = tonumber(core.settings:get("port")) or 30000,
+			clients = #players,
+			clients_max = tonumber(core.settings:get("max_users")) or 15,
+		}),
+	}, function(_) end)
+end
+
+core.register_globalstep(function(dtime)
+	lan_announce_accum = lan_announce_accum + dtime
+	if lan_announce_accum < 15.0 then return end
+	lan_announce_accum = 0
+	craftler_npc.announce_lan_server()
+end)
+
 ---Poll the Voice Hub for a browser PTT transcript; on hit, auto-submit it to
 -- the player's currently open NPC dialogue. Safe with nil/offline http_api.
 function craftler_npc.poll_voice_hub(player_name)

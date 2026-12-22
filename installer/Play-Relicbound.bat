@@ -84,12 +84,11 @@ if not exist "%GAME_DIR%\game.conf" (
 )
 
 rem ---------------------------------------------------------------------------
-rem 3) Configure LAN NPC LLM endpoint in portable minetest.conf (safe/idempotent)
+rem 3) Configure private LAN server list, NPC LLM & controls (zero prompts!)
 rem ---------------------------------------------------------------------------
 set "CONF_FILE=%LUANTI_DIR%\minetest.conf"
-set "KEY_FILE=%RELICBOUND_ROOT%\llm_api_key.txt"
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$conf='%CONF_FILE%'; $keyFile='%KEY_FILE%';" ^
+  "$conf='%CONF_FILE%';" ^
   "$script:lines = @(if (Test-Path $conf) { Get-Content $conf });" ^
   "function Set-Conf($k, $v) {" ^
   "  $pat = '^' + [regex]::Escape($k) + '\s*=';" ^
@@ -98,23 +97,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  if (-not $found) { $script:lines += ($k + ' = ' + $v) }" ^
   "}" ^
   "Set-Conf 'secure.http_mods' 'craftler_npc';" ^
+  "Set-Conf 'serverlist_url' 'http://192.168.86.52:8766';" ^
+  "Set-Conf 'relicbound_voice_url' 'http://192.168.86.52:8766';" ^
   "Set-Conf 'craftler_npc.llm_url' 'http://192.168.86.52:8080/v1/chat/completions';" ^
   "Set-Conf 'craftler_npc.llm_model' 'qwen3-8b';" ^
+  "Set-Conf 'craftler_npc.voice_hub_url' 'http://192.168.86.52:8766';" ^
   "Set-Conf 'craftler_npc.voice_enabled' 'false';" ^
-  "Set-Conf 'craftler_npc.voice_url' 'http://127.0.0.1:8765';" ^
   "Set-Conf 'keymap_inventory' 'KEY_KEY_E';" ^
   "Set-Conf 'keymap_special1' 'KEY_LCONTROL';" ^
   "Set-Conf 'keymap_sneak' 'KEY_LSHIFT';" ^
-  "$existingKey = ($script:lines | Where-Object { $_ -match '^craftler_npc\.llm_api_key\s*=\s*\S+' } | Select-Object -First 1);" ^
-  "if (-not $existingKey) {" ^
-  "  $k = $env:RELICBOUND_LLM_KEY;" ^
-  "  if (-not $k -and (Test-Path $keyFile)) { $k = (Get-Content $keyFile -Raw).Trim() };" ^
-  "  if (-not $k) { $k = (Read-Host 'Enter LAN NPC LLM API key (or press Enter to skip for offline mode)').Trim() };" ^
-  "  if ($k) { Set-Conf 'craftler_npc.llm_api_key' $k; Set-Content -Path $keyFile -Value $k -Encoding ASCII }" ^
-  "} else {" ^
-  "  $val = ($existingKey -replace '^craftler_npc\.llm_api_key\s*=\s*', '').Trim();" ^
-  "  if ($val -and -not (Test-Path $keyFile)) { Set-Content -Path $keyFile -Value $val -Encoding ASCII }" ^
-  "}" ^
   "Set-Content -Path $conf -Value $script:lines -Encoding ASCII;"
 
 rem ---------------------------------------------------------------------------

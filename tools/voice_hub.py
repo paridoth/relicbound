@@ -42,6 +42,7 @@ KEY_PEM = os.path.join(CERT_DIR, "voice_key.pem")
 # Per-player queues: browser PTT transcripts & spoken NPC replies.
 pending_inputs = {}   # player -> list[str] (transcripts waiting for the game)
 pending_replies = {}  # player -> list[{name, text}] (for browser TTS)
+lan_servers = {}      # "addr:port" -> Luanti LAN serverlist entry + last_seen
 _queue_lock = threading.Lock()
 REPLY_CAP = 20
 
@@ -265,6 +266,24 @@ class VoiceHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "mode": "voice_hub"})
             return
 
+        if path in ("/list", "/lan_servers.json"):
+            now = time.time()
+            active = []
+            total_clients = 0
+            with _queue_lock:
+                stale = [k for k, v in lan_servers.items() if now - v.get("last_seen", 0) > 45]
+                for k in stale:
+                    lan_servers.pop(k, None)
+                for srv in lan_servers.values():
+                    entry = {k: v for k, v in srv.items() if k != "last_seen"}
+                    active.append(entry)
+                    total_clients += int(entry.get("clients", 0))
+            self._send_json(200, {
+                "total": {"clients": total_clients, "servers": len(active)},
+                "list": active,
+            })
+            return
+
         if path == "/" or path == "":
             body = BROWSER_HTML.encode("utf-8")
             self.send_response(200)
@@ -289,6 +308,31 @@ class VoiceHandler(http.server.BaseHTTPRequestHandler):
             with _queue_lock:
                 replies = pending_replies.pop(player, []) if player else []
             self._send_json(200, {"ok": True, "replies": replies})
+            return
+
+        if path == "/lan_announce":
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except Exception:
+                data = {}
+            addr = str(data.get("address") or self.client_address[0]).strip()
+            port = int(data.get("port") or 30000)
+            key = f"{addr}:{port}"
+            with _queue_lock:
+                lan_servers[key] = {
+                    "address": addr,
+                    "port": port,
+                    "name": str(data.get("name") or "Relicbound LAN World"),
+                    "description": str(data.get("description") or "Local LAN Co-op"),
+                    "clients": int(data.get("clients") or 0),
+                    "clients_max": int(data.get("clients_max") or 15),
+                    "gameid": "relicbound",
+                    "version": "5.18.1",
+                    "proto_min": 37,
+                    "proto_max": 48,
+                    "last_seen": time.time(),
+                }
+            self._send_json(200, {"ok": True, "address": addr, "port": port})
             return
 
         self._send_json(404, {"ok": False, "error": "Not found"})
@@ -338,6 +382,31 @@ class VoiceHandler(http.server.BaseHTTPRequestHandler):
                 while len(queue) > REPLY_CAP:
                     queue.pop(0)
             self._send_json(200, {"ok": True})
+            return
+
+        if path == "/lan_announce":
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except Exception:
+                data = {}
+            addr = str(data.get("address") or self.client_address[0]).strip()
+            port = int(data.get("port") or 30000)
+            key = f"{addr}:{port}"
+            with _queue_lock:
+                lan_servers[key] = {
+                    "address": addr,
+                    "port": port,
+                    "name": str(data.get("name") or "Relicbound LAN World"),
+                    "description": str(data.get("description") or "Local LAN Co-op"),
+                    "clients": int(data.get("clients") or 0),
+                    "clients_max": int(data.get("clients_max") or 15),
+                    "gameid": "relicbound",
+                    "version": "5.18.1",
+                    "proto_min": 37,
+                    "proto_max": 48,
+                    "last_seen": time.time(),
+                }
+            self._send_json(200, {"ok": True, "address": addr, "port": port})
             return
 
         self._send_json(404, {"ok": False, "error": "Not found"})
